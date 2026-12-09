@@ -1,0 +1,32 @@
+name: Daily Pokemon GO Schedule
+
+on:
+  schedule:
+    # 매일 UTC 23:00 실행 = 한국 시간(KST) 매일 오전 08:00
+    - cron: '0 23 * * *'
+  workflow_dispatch: # GitHub 웹에서 수동 테스트 실행 버튼 활성화
+
+jobs:
+  send-schedule:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run script and send KakaoTalk
+        env:
+          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
+          KAKAO_REFRESH_TOKEN: ${{ secrets.KAKAO_REFRESH_TOKEN }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: python main.py
