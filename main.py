@@ -31,6 +31,11 @@ POKEMON_DICT = {
     "Virizion": "비리디온",
     "Regieleki": "레지에레키",
     "Regidrago": "레지드래고",
+    "Dialga": "디아루가",
+    "Shadow Dialga": "그림자 디아루가",
+    "Shadow Raids": "그림자 레이드",
+    "Mega Gengar": "메가 팬텀",
+    "Gengar": "팬텀",
     "Starly": "찌르꼬",
     "Deino": "모노두",
     "Pikachu": "피카츄",
@@ -39,7 +44,6 @@ POKEMON_DICT = {
     "Rayquaza": "레쿠쟈",
     "Kyogre": "가이오가",
     "Groudon": "그란돈",
-    "Dialga": "디아루가",
     "Palkia": "펄기아",
     "Giratina": "기라티나",
     "Reshiram": "레시라무",
@@ -66,6 +70,8 @@ POKEMON_DICT = {
     "Mega Edition": "메가 에디션",
     "Mountain Cup": "마운틴 컵",
     "Celebration Event": "기념 이벤트",
+    "Timed Research": "시간제한 리서치",
+    "GO Pass": "GO 패스",
     "Pokémon": "포켓몬",
     "Pokemon": "포켓몬",
 }
@@ -177,92 +183,109 @@ def create_schedule_image(
   if not events:
     events = [("일일 진행", "오늘은 예정된 특별 이벤트가 없습니다.")]
 
-  # 폰트 로드 (Ubuntu 나눔고딕 볼드/레귤러)
   font_bold_path = "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"
   font_reg_path = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
-  font_title = ImageFont.truetype(font_bold_path, 42)
-  font_sub = ImageFont.truetype(font_reg_path, 24)
-  font_badge = ImageFont.truetype(font_bold_path, 22)
-  font_card = ImageFont.truetype(font_bold_path, 27)
-  font_footer = ImageFont.truetype(font_reg_path, 20)
 
-  width = 860
-  header_h = 175
-  footer_h = 65
-  card_gap = 22
-
-  # 각 이벤트 텍스트 줄바꿈 미리 계산하여 전체 이미지 높이 동적 결정
-  prepared_cards = []
-  total_cards_h = 30
-  for time_info, title in events:
-    wrapped_lines = textwrap.wrap(title, width=26)
-    card_h = 80 + len(wrapped_lines) * 38
-    prepared_cards.append((time_info, wrapped_lines, card_h))
-    total_cards_h += card_h + card_gap
-
-  height = header_h + total_cards_h + footer_h
+  # 1000x1000 정사각형 캔버스 (카톡 말풍선에서 위아래 크롭 없음)
+  width, height = 1000, 1000
   img = Image.new("RGB", (width, height), color="#EEF3F8")
   draw = ImageDraw.Draw(img)
 
-  # 1. 상단 네이비 헤더 배너
+  # 1. 상단 헤더 (높이 130px)
+  header_h = 130
   draw.rectangle([0, 0, width, header_h], fill="#1B3249")
   draw.rectangle([0, header_h - 6, width, header_h], fill="#D4AF37")
+
+  font_title = ImageFont.truetype(font_bold_path, 38)
+  font_sub = ImageFont.truetype(font_reg_path, 22)
   draw.text(
-      (50, 42), "오늘의 포켓몬 GO 일정", font=font_title, fill="#FFFFFF"
+      (40, 26),
+      f"오늘의 포켓몬 GO 일정  |  {today_str}",
+      font=font_title,
+      fill="#FFFFFF",
   )
   draw.text(
-      (52, 106),
-      f"{today_str} 데일리 브리핑 (총 {len(events)}건)",
+      (42, 78),
+      f"총 {len(events)}건의 이벤트 진행 중 (매일 오전 8시 자동 브리핑)",
       font=font_sub,
       fill="#F4D06F",
   )
 
-  # 2. 이벤트별 카드 렌더링
-  curr_y = header_h + 28
-  for time_info, lines, card_h in prepared_cards:
-    # 카드 그림자 및 본체
+  # 2. 2열 그리드 카드 배치 (최대 10~12건까지 한 화면에 수용)
+  footer_h = 46
+  usable_h = height - header_h - footer_h - 30
+  cols = 2
+  rows = (len(events) + 1) // 2
+  rows = max(rows, 3)
+
+  gap_x, gap_y = 20, 14
+  margin_x = 32
+  card_w = (width - margin_x * 2 - gap_x) // cols
+  card_h = min(155, (usable_h - gap_y * (rows - 1)) // rows)
+
+  # 카드 높이에 맞춰 폰트 크기 자동 조절
+  text_size = 21 if card_h >= 135 else 18
+  badge_size = 17 if card_h >= 135 else 15
+  wrap_chars = 21 if card_h >= 135 else 24
+
+  font_badge = ImageFont.truetype(font_bold_path, badge_size)
+  font_card = ImageFont.truetype(font_bold_path, text_size)
+
+  start_y = header_h + 18
+  for idx, (time_info, title) in enumerate(events[:12]):
+    r = idx // cols
+    c = idx % cols
+    x1 = margin_x + c * (card_w + gap_x)
+    y1 = start_y + r * (card_h + gap_y)
+    x2 = x1 + card_w
+    y2 = y1 + card_h
+
+    # 카드 배경
     draw.rounded_rectangle(
-        [42, curr_y + 4, width - 38, curr_y + card_h + 4],
-        radius=18,
-        fill="#D5DEE8",
+        [x1 + 2, y1 + 3, x2 + 2, y2 + 3], radius=14, fill="#D5DEE8"
     )
     draw.rounded_rectangle(
-        [40, curr_y, width - 40, curr_y + card_h],
-        radius=18,
+        [x1, y1, x2, y2],
+        radius=14,
         fill="#FFFFFF",
         outline="#CBD5E1",
         width=2,
     )
 
-    # 시간 뱃지 (시간 지정은 빨간색, 종일 진행은 남색)
+    # 시간 뱃지
     is_timed = time_info != "종일 진행"
     badge_bg = "#DC2626" if is_timed else "#334155"
-    badge_w = 195 if is_timed else 145
+    badge_w = 148 if is_timed else 108
+    badge_h = 28 if card_h >= 135 else 24
     draw.rounded_rectangle(
-        [65, curr_y + 20, 65 + badge_w, curr_y + 56], radius=10, fill=badge_bg
+        [x1 + 16, y1 + 12, x1 + 16 + badge_w, y1 + 12 + badge_h],
+        radius=8,
+        fill=badge_bg,
     )
-    draw.text((80, curr_y + 26), time_info, font=font_badge, fill="#FFFFFF")
+    draw.text(
+        (x1 + 26, y1 + 16), time_info, font=font_badge, fill="#FFFFFF"
+    )
 
-    # 이벤트 본문 텍스트
-    text_y = curr_y + 72
+    # 이벤트명 (최대 3줄까지 표시)
+    lines = textwrap.wrap(title, width=wrap_chars)[:3]
+    text_y = y1 + 16 + badge_h + 8
+    line_step = text_size + 6
     for line in lines:
-      draw.text((68, text_y), line, font=font_card, fill="#0F172A")
-      text_y += 38
-
-    curr_y += card_h + card_gap
+      draw.text((x1 + 18, text_y), line, font=font_card, fill="#0F172A")
+      text_y += line_step
 
   # 3. 하단 푸터
+  font_footer = ImageFont.truetype(font_reg_path, 18)
   draw.rectangle([0, height - footer_h, width, height], fill="#1B3249")
   draw.text(
-      (50, height - 43),
-      "GO Calendar 자동 수집 | 매일 오전 8시 카카오톡 브리핑",
+      (40, height - 33),
+      "자료 출처: LeekDuck Calendar | 이미지를 터치하면 원본 크기로 열립니다",
       font=font_footer,
       fill="#CBD5E1",
   )
 
   img.save(output_path)
   return output_path, width, height
-
 
 def upload_image_to_kakao(access_token: str, file_path: str) -> str:
   """카카오톡 공식 서버에 이미지를 직접 업로드하고 CDN URL 반환"""
