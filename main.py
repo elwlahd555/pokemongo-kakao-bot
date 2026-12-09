@@ -264,34 +264,14 @@ def create_schedule_image(
   return output_path, width, height
 
 
-def upload_image_to_github(file_path: str) -> str:
-  """생성된 PNG 카드를 저장소에 커밋하고 캐시 우회용 Raw 이미지 URL 반환"""
+def upload_image_to_kakao(access_token: str, file_path: str) -> str:
+  """카카오톡 공식 서버에 이미지를 직접 업로드하고 CDN URL 반환"""
+  url = "https://kapi.kakao.com/v2/api/talk/media/image/upload"
+  headers = {"Authorization": f"Bearer {access_token}"}
   with open(file_path, "rb") as f:
-    content_b64 = base64.b64encode(f.read()).decode("utf-8")
-
-  api_url = f"https://api.github.com/repos/{REPO_NAME}/contents/daily_card.png"
-  headers = {
-      "Authorization": f"Bearer {GH_PAT}",
-      "Accept": "application/vnd.github+json",
-  }
-
-  # 기존 파일 SHA 조회
-  get_res = requests.get(api_url, headers=headers, timeout=10)
-  sha = get_res.json().get("sha") if get_res.status_code == 200 else None
-
-  payload = {
-      "message": "chore: update daily schedule card image",
-      "content": content_b64,
-  }
-  if sha:
-    payload["sha"] = sha
-
-  put_res = requests.put(api_url, headers=headers, json=payload, timeout=15)
-  put_res.raise_for_status()
-  commit_sha = put_res.json()["commit"]["sha"]
-
-  # 커밋 해시 기반 URL을 써야 카카오 서버가 옛날 이미지를 캐시하지 않고 새 이미지를 바로 불러옴
-  return f"https://raw.githubusercontent.com/{REPO_NAME}/{commit_sha}/daily_card.png"
+    res = requests.post(url, headers=headers, files={"file": f}, timeout=15)
+  res.raise_for_status()
+  return res.json()["infos"]["original"]["url"]
 
 
 def update_github_secret(secret_name: str, secret_value: str):
@@ -338,8 +318,16 @@ def refresh_kakao_token() -> str:
 
 
 def send_kakao_image_card(
-    today_str: str, image_url: str, img_w: int, img_h: int, event_count: int
+    access_token: str,
+    today_str: str,
+    image_url: str,
+    img_w: int,
+    img_h: int,
+    event_count: int,
 ):
+  url = "https://kapi.kakao.com/v2/api/talk/memo/default/send"
+  headers = {"Authorization": f"Bearer {access_token}"}
+  # (아래 template 내용은 기존과 동일)
   access_token = refresh_kakao_token()
   url = "https://kapi.kakao.com/v2/api/talk/memo/default/send"
   headers = {"Authorization": f"Bearer {access_token}"}
@@ -390,6 +378,6 @@ if __name__ == "__main__":
 
   events = get_today_events()
   img_path, w, h = create_schedule_image(today_str, events)
-  image_url = upload_image_to_github(img_path)
-  time.sleep(2)
-  send_kakao_image_card(today_str, image_url, w, h, len(events))
+  access_token = refresh_kakao_token()
+  image_url = upload_image_to_kakao(access_token, img_path)
+  send_kakao_image_card(access_token, today_str, image_url, w, h, len(events))
