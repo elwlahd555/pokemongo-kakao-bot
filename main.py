@@ -9,7 +9,9 @@ import recurring_ical_events
 import requests
 
 KST = pytz.timezone("Asia/Seoul")
-ICS_URL = "https://gocalendar.info/ical/everything.ics"
+ICS_URL = (
+    "https://github.com/othyn/go-calendar/releases/latest/download/gocal.ics"
+)
 
 REST_API_KEY = os.environ["KAKAO_REST_API_KEY"]
 REFRESH_TOKEN = os.environ["KAKAO_REFRESH_TOKEN"]
