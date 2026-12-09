@@ -266,7 +266,7 @@ def create_schedule_image(
 
 def upload_image_to_kakao(access_token: str, file_path: str) -> str:
   """카카오톡 공식 서버에 이미지를 직접 업로드하고 CDN URL 반환"""
-  url = "https://kapi.kakao.com/v2/api/talk/media/image/upload"
+  url = "https://kapi.kakao.com/v2/api/talk/message/image/upload"
   headers = {"Authorization": f"Bearer {access_token}"}
   with open(file_path, "rb") as f:
     res = requests.post(url, headers=headers, files={"file": f}, timeout=15)
