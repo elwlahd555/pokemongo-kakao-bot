@@ -1,0 +1,6 @@
+Plaintext
+requests
+icalendar
+recurring-ical-events
+pytz
+PyNaCl
