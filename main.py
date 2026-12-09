@@ -2,6 +2,8 @@ import base64
 import datetime
 import json
 import os
+import re
+from deep_translator import GoogleTranslator
 import icalendar
 from nacl import encoding, public
 import pytz
@@ -16,27 +18,70 @@ ICS_URL = (
 REST_API_KEY = os.environ["KAKAO_REST_API_KEY"]
 REFRESH_TOKEN = os.environ["KAKAO_REFRESH_TOKEN"]
 GH_PAT = os.environ["GH_PAT"]
-REPO_NAME = os.environ["GITHUB_REPOSITORY"]  # 자동 주입됨 (예: username/repo)
+REPO_NAME = os.environ["GITHUB_REPOSITORY"]
 
-# 주요 키워드 한글 변환 매핑
-KEYWORD_MAP = {
-    "Spotlight Hour": "스포트라이트 아워",
+# 포켓몬/이벤트 고유명사 보정 사전 (번역기 오역 방지용)
+CUSTOM_DICT = {
     "Raid Hour": "레이드 아워",
-    "Community Day": "커뮤니티 데이",
-    "Max Battle Day": "맥스 배틀 데이",
+    "Spotlight Hour": "스포트라이트 아워",
     "Max Mondays": "맥스 먼데이",
+    "Max Battle Day": "맥스 배틀 데이",
+    "Community Day": "커뮤니티 데이",
     "Raid Day": "레이드 데이",
     "Research Day": "리서치 데이",
     "Hatch Day": "부화 데이",
     "GO Battle League": "GO 배틀리그",
+    "Pokémon": "포켓몬",
+    "Pokemon": "포켓몬",
 }
 
 
-def translate_summary(summary: str) -> str:
-  for eng, kor in KEYWORD_MAP.items():
-    if eng in summary:
-      summary = summary.replace(eng, kor)
-  return summary
+def clean_and_translate(raw_summary: str) -> str:
+  # 앞쪽의 [RH], [E], [SH], [MB] 같은 영문 말머리 태그 제거
+  text = re.sub(r"^\[[A-Z0-9]+\]\s*", "", raw_summary).strip()
+
+  # 고유명사 1차 치환
+  for eng, kor in CUSTOM_DICT.items():
+    text = re.sub(re.escape(eng), kor, text, flags=re.IGNORECASE)
+
+  # 구글 번역기로 자연스러운 한국어 변환
+  try:
+    translated = GoogleTranslator(source="en", target="ko").translate(text)
+    return translated if translated else text
+  except Exception:
+    return text
+
+
+def get_fixed_local_time(raw_summary: str):
+  """GO Calendar에서 UTC로 잘못 기록되는 로컬 고정 시간 이벤트 보정"""
+  lower = raw_summary.lower()
+  if any(
+      k in lower
+      for k in [
+          "raid hour",
+          "spotlight hour",
+          "max monday",
+          "[rh]",
+          "[sh]",
+          "[mm]",
+      ]
+  ):
+    return "18:00 ~ 19:00"
+  if any(
+      k in lower
+      for k in [
+          "community day",
+          "max battle day",
+          "raid day",
+          "research day",
+          "hatch day",
+          "[cd]",
+          "[mb]",
+          "[rd]",
+      ]
+  ):
+    return "14:00 ~ 17:00"
+  return None
 
 
 def get_today_events():
@@ -49,41 +94,37 @@ def get_today_events():
   end_of_day = now_kst.replace(hour=23, minute=59, second=59, microsecond=0)
 
   events = recurring_ical_events.of(cal).between(start_of_day, end_of_day)
-  event_list = []
+  parsed_events = []
+  seen_titles = set()
 
   for event in events:
-    raw_summary = str(event.get("SUMMARY", ""))
-    summary = translate_summary(raw_summary)
+    raw_summary = str(event.get("SUMMARY", "")).strip()
+    if not raw_summary or raw_summary in seen_titles:
+      continue
+    seen_titles.add(raw_summary)
+
     dtstart = event.get("DTSTART").dt
     dtend = event.get("DTEND").dt
 
-    # GO Calendar 로컬 고정 이벤트(14:00~17:00)가 UTC로 잘못 기록되는 경우 보정
-    if any(
-        k in raw_summary
-        for k in [
-            "Max Battle Day",
-            "Community Day",
-            "Raid Day",
-            "Research Day",
-            "Hatch Day",
-        ]
-    ):
-      time_info = "14:00 ~ 17:00"
+    fixed_time = get_fixed_local_time(raw_summary)
+    if fixed_time:
+      time_info = fixed_time
     elif isinstance(dtstart, datetime.datetime):
       start_str = dtstart.astimezone(KST).strftime("%H:%M")
       end_str = dtend.astimezone(KST).strftime("%H:%M")
       time_info = f"{start_str} ~ {end_str}"
     else:
-      time_info = "종일"
+      time_info = "종일 진행"
 
-    event_list.append(f"• [{time_info}] {summary}")
+    kor_title = clean_and_translate(raw_summary)
+    parsed_events.append((time_info, kor_title))
 
-  # 중복 제거 및 정렬
-  return sorted(list(set(event_list)))
+  # 시간순 정렬 (시간 지정 이벤트 우선, 종일 이벤트 후순위)
+  parsed_events.sort(key=lambda x: (x[0] == "종일 진행", x[0]))
+  return parsed_events
 
 
 def update_github_secret(secret_name: str, secret_value: str):
-  """새로 발급된 refresh_token을 GitHub Secrets에 암호화하여 덮어씁니다."""
   headers = {
       "Authorization": f"Bearer {GH_PAT}",
       "Accept": "application/vnd.github+json",
@@ -120,7 +161,6 @@ def refresh_kakao_token() -> str:
   if "access_token" not in res:
     raise RuntimeError(f"토큰 갱신 실패: {res}")
 
-  # 만료 임박 시 새 refresh_token이 응답에 포함됨 -> GitHub Secret 자동 갱신
   if "refresh_token" in res:
     update_github_secret("KAKAO_REFRESH_TOKEN", res["refresh_token"])
     print("새로운 refresh_token으로 GitHub Secret 업데이트 완료")
@@ -128,38 +168,75 @@ def refresh_kakao_token() -> str:
   return res["access_token"]
 
 
-def send_kakao_message(text: str):
+def send_kakao_list_message(today_str: str, events: list):
   access_token = refresh_kakao_token()
   url = "https://kapi.kakao.com/v2/api/talk/memo/default/send"
   headers = {"Authorization": f"Bearer {access_token}"}
 
-  # 카카오톡 텍스트 템플릿 최대 200자 제한 대응 (초과 시 말줄임 처리)
-  if len(text) > 195:
-    text = text[:192] + "..."
+  # 카카오톡 리스트 템플릿은 최소 2개 ~ 최대 3개(또는 5개) 항목을 깔끔한 카드로 표시
+  contents = []
+  for time_info, title in events[:5]:
+    contents.append({
+        "title": title,
+        "description": f"⏰ {time_info}",
+        "image_url": "https://leekduck.com/assets/img/events/events-default.jpg",
+        "image_width": 640,
+        "image_height": 640,
+        "link": {
+            "web_url": "https://leekduck.com/events/",
+            "mobile_web_url": "https://leekduck.com/events/",
+        },
+    })
+
+  # 리스트 템플릿은 최소 2개 아이템이 필수이므로 1개 이하일 경우 안내 아이템 추가
+  if len(contents) == 0:
+    contents.append({
+        "title": "오늘은 예정된 특별 이벤트가 없습니다.",
+        "description": "일일 리서치 및 배틀리그 진행",
+        "image_url": "https://leekduck.com/assets/img/events/events-default.jpg",
+        "link": {
+            "web_url": "https://leekduck.com/events/",
+            "mobile_web_url": "https://leekduck.com/events/",
+        },
+    })
+  if len(contents) == 1:
+    contents.append({
+        "title": "전체 주간/월간 일정 확인하기",
+        "description": "LeekDuck 이벤트 캘린더 바로가기",
+        "image_url": "https://leekduck.com/assets/img/events/events-default.jpg",
+        "link": {
+            "web_url": "https://leekduck.com/events/",
+            "mobile_web_url": "https://leekduck.com/events/",
+        },
+    })
+
+  header_title = f"📅 {today_str} 포켓몬 GO 일정"
+  if len(events) > 5:
+    header_title += f" (외 {len(events)-5}건)"
 
   template = {
-      "object_type": "text",
-      "text": text,
-      "link": {
+      "object_type": "list",
+      "header_title": header_title,
+      "header_link": {
           "web_url": "https://leekduck.com/events/",
           "mobile_web_url": "https://leekduck.com/events/",
       },
-      "button_title": "전체 일정 보기",
+      "contents": contents,
+      "button_title": "이벤트 상세 보기",
   }
 
   data = {"template_object": json.dumps(template, ensure_ascii=False)}
   res = requests.post(url, headers=headers, data=data, timeout=10)
+  if res.status_code != 200:
+    print("에러 응답:", res.text)
   res.raise_for_status()
-  print("카카오톡 전송 성공:", res.json())
+  print("카카오톡 리스트 메시지 전송 성공:", res.json())
 
 
 if __name__ == "__main__":
-  today_str = datetime.datetime.now(KST).strftime("%m/%d(%a)")
+  weekdays = ["월", "화", "수", "목", "금", "토", "일"]
+  now_kst = datetime.datetime.now(KST)
+  today_str = f"{now_kst.month}/{now_kst.day}({weekdays[now_kst.weekday()]})"
+
   events = get_today_events()
-
-  if events:
-    msg = f"📅 {today_str} 포켓몬 GO 일정\n\n" + "\n".join(events)
-  else:
-    msg = f"📅 {today_str} 포켓몬 GO 일정\n\n오늘은 예정된 주요 이벤트가 없습니다."
-
-  send_kakao_message(msg)
+  send_kakao_list_message(today_str, events)
