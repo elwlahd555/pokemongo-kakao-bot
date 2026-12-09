@@ -3,4 +3,4 @@ icalendar
 recurring-ical-events
 pytz
 PyNaCl
-deep-translator
+Pillow
