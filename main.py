@@ -3,8 +3,7 @@ import datetime
 import json
 import os
 import re
-from deep_translator import GoogleTranslator
-import icalendar
+import time
 from nacl import encoding, public
 import pytz
 import recurring_ical_events
@@ -20,40 +19,92 @@ REFRESH_TOKEN = os.environ["KAKAO_REFRESH_TOKEN"]
 GH_PAT = os.environ["GH_PAT"]
 REPO_NAME = os.environ["GITHUB_REPOSITORY"]
 
-# 포켓몬/이벤트 고유명사 보정 사전 (번역기 오역 방지용)
-CUSTOM_DICT = {
+# 포켓몬 및 주요 리그/이벤트 한글 사전 (번역기 오역 및 영문 잔존 방지)
+POKEMON_DICT = {
+    "Latias": "라티아스",
+    "Latios": "라티오스",
+    "Heatran": "히드런",
+    "Cobalion": "코바르온",
+    "Terrakion": "테라키온",
+    "Virizion": "비리디온",
+    "Regieleki": "레지에레키",
+    "Regidrago": "레지드래고",
+    "Starly": "찌르꼬",
+    "Deino": "모노두",
+    "Pikachu": "피카츄",
+    "Eevee": "이브이",
+    "Mewtwo": "뮤츠",
+    "Rayquaza": "레쿠쟈",
+    "Kyogre": "가이오가",
+    "Groudon": "그란돈",
+    "Dialga": "디아루가",
+    "Palkia": "펄기아",
+    "Giratina": "기라티나",
+    "Reshiram": "레시라무",
+    "Zekrom": "제크로무",
+    "Kyurem": "큐레무",
+    "Xerneas": "제르네아스",
+    "Yveltal": "이벨타르",
+    "Zacian": "자시안",
+    "Zamazenta": "자마젠타",
+    "Necrozma": "네크로즈마",
     "Raid Hour": "레이드 아워",
     "Spotlight Hour": "스포트라이트 아워",
     "Max Mondays": "맥스 먼데이",
+    "Max Monday": "맥스 먼데이",
     "Max Battle Day": "맥스 배틀 데이",
     "Community Day": "커뮤니티 데이",
     "Raid Day": "레이드 데이",
     "Research Day": "리서치 데이",
     "Hatch Day": "부화 데이",
     "GO Battle League": "GO 배틀리그",
+    "Great League": "슈퍼리그",
+    "Ultra League": "하이퍼리그",
+    "Master League": "마스터리그",
+    "Mega Edition": "메가 에디션",
+    "Mountain Cup": "마운틴 컵",
+    "Celebration Event": "기념 이벤트",
     "Pokémon": "포켓몬",
     "Pokemon": "포켓몬",
 }
 
 
-def clean_and_translate(raw_summary: str) -> str:
-  # 앞쪽의 [RH], [E], [SH], [MB] 같은 영문 말머리 태그 제거
+def translate_to_korean(raw_summary: str) -> str:
+  # 앞쪽 영문 태그([RH], [E], [SH], [MB] 등) 제거
   text = re.sub(r"^\[[A-Z0-9]+\]\s*", "", raw_summary).strip()
 
-  # 고유명사 1차 치환
-  for eng, kor in CUSTOM_DICT.items():
-    text = re.sub(re.escape(eng), kor, text, flags=re.IGNORECASE)
+  # 1차: 내장 사전으로 주요 포켓몬/이벤트명 치환
+  for eng, kor in POKEMON_DICT.items():
+    text = re.sub(
+        r"\b" + re.escape(eng) + r"\b", kor, text, flags=re.IGNORECASE
+    )
 
-  # 구글 번역기로 자연스러운 한국어 변환
-  try:
-    translated = GoogleTranslator(source="en", target="ko").translate(text)
-    return translated if translated else text
-  except Exception:
-    return text
+  # 영문 알파벳이 남아있으면 구글 번역 API 직접 호출
+  if re.search(r"[a-zA-Z]{2,}", text):
+    try:
+      res = requests.get(
+          "https://translate.googleapis.com/translate_a/single",
+          params={
+              "client": "gtx",
+              "sl": "en",
+              "tl": "ko",
+              "dt": "t",
+              "q": text,
+          },
+          timeout=8,
+      ).json()
+      translated = "".join([part[0] for part in res[0] if part[0]])
+      if translated:
+        text = translated
+    except Exception as e:
+      print("번역 API 예외:", e)
+
+  # 접속사 'and' 정리
+  text = re.sub(r"\s+and\s+", ", ", text, flags=re.IGNORECASE)
+  return text.strip()
 
 
 def get_fixed_local_time(raw_summary: str):
-  """GO Calendar에서 UTC로 잘못 기록되는 로컬 고정 시간 이벤트 보정"""
   lower = raw_summary.lower()
   if any(
       k in lower
@@ -116,10 +167,9 @@ def get_today_events():
     else:
       time_info = "종일 진행"
 
-    kor_title = clean_and_translate(raw_summary)
+    kor_title = translate_to_korean(raw_summary)
     parsed_events.append((time_info, kor_title))
 
-  # 시간순 정렬 (시간 지정 이벤트 우선, 종일 이벤트 후순위)
   parsed_events.sort(key=lambda x: (x[0] == "종일 진행", x[0]))
   return parsed_events
 
@@ -168,69 +218,74 @@ def refresh_kakao_token() -> str:
   return res["access_token"]
 
 
-def send_kakao_list_message(today_str: str, events: list):
+def send_kakao_chunked_lists(today_str: str, events: list):
   access_token = refresh_kakao_token()
   url = "https://kapi.kakao.com/v2/api/talk/memo/default/send"
   headers = {"Authorization": f"Bearer {access_token}"}
 
-  # 카카오톡 리스트 템플릿은 최소 2개 ~ 최대 3개(또는 5개) 항목을 깔끔한 카드로 표시
-  contents = []
-  for time_info, title in events[:5]:
-    contents.append({
-        "title": title,
-        "description": f"⏰ {time_info}",
-        "image_url": "https://leekduck.com/assets/img/events/events-default.jpg",
-        "image_width": 640,
-        "image_height": 640,
-        "link": {
+  if not events:
+    events = [("일일 진행", "오늘은 예정된 특별 이벤트가 없습니다.")]
+
+  # 카카오 리스트 템플릿은 최대 3개까지 표시되므로, 3개씩 나누어 모든 일정 발송
+  chunks = [events[i : i + 3] for i in range(0, len(events), 3)]
+  total_pages = len(chunks)
+
+  for page_idx, chunk in enumerate(chunks, start=1):
+    contents = []
+    for time_info, title in chunk:
+      # 제목이 길 경우(예: 8마리 레이드 아워) 앞부분은 시간+이벤트 유형, 설명란에 전체 내용 배치
+      if len(title) > 28:
+        card_title = f"[{time_info}] {title[:26]}…"
+        card_desc = title
+      else:
+        card_title = title
+        card_desc = f"⏰ {time_info}"
+
+      contents.append({
+          "title": card_title,
+          "description": card_desc,
+          "image_url": (
+              "https://leekduck.com/assets/img/events/events-default.jpg"
+          ),
+          "image_width": 640,
+          "image_height": 640,
+          "link": {
+              "web_url": "https://leekduck.com/events/",
+              "mobile_web_url": "https://leekduck.com/events/",
+          },
+      })
+
+    # 리스트 템플릿 최소 2개 필수 조건 충족
+    if len(contents) == 1:
+      contents.append({
+          "title": "전체 주간/월간 일정 보기",
+          "description": "LeekDuck 이벤트 페이지 바로가기",
+          "image_url": (
+              "https://leekduck.com/assets/img/events/events-default.jpg"
+          ),
+          "link": {
+              "web_url": "https://leekduck.com/events/",
+              "mobile_web_url": "https://leekduck.com/events/",
+          },
+      })
+
+    page_suffix = f" ({page_idx}/{total_pages})" if total_pages > 1 else ""
+    template = {
+        "object_type": "list",
+        "header_title": f"📅 {today_str} 포켓몬 GO 일정{page_suffix}",
+        "header_link": {
             "web_url": "https://leekduck.com/events/",
             "mobile_web_url": "https://leekduck.com/events/",
         },
-    })
+        "contents": contents,
+        "button_title": "전체 일정 웹에서 보기",
+    }
 
-  # 리스트 템플릿은 최소 2개 아이템이 필수이므로 1개 이하일 경우 안내 아이템 추가
-  if len(contents) == 0:
-    contents.append({
-        "title": "오늘은 예정된 특별 이벤트가 없습니다.",
-        "description": "일일 리서치 및 배틀리그 진행",
-        "image_url": "https://leekduck.com/assets/img/events/events-default.jpg",
-        "link": {
-            "web_url": "https://leekduck.com/events/",
-            "mobile_web_url": "https://leekduck.com/events/",
-        },
-    })
-  if len(contents) == 1:
-    contents.append({
-        "title": "전체 주간/월간 일정 확인하기",
-        "description": "LeekDuck 이벤트 캘린더 바로가기",
-        "image_url": "https://leekduck.com/assets/img/events/events-default.jpg",
-        "link": {
-            "web_url": "https://leekduck.com/events/",
-            "mobile_web_url": "https://leekduck.com/events/",
-        },
-    })
-
-  header_title = f"📅 {today_str} 포켓몬 GO 일정"
-  if len(events) > 5:
-    header_title += f" (외 {len(events)-5}건)"
-
-  template = {
-      "object_type": "list",
-      "header_title": header_title,
-      "header_link": {
-          "web_url": "https://leekduck.com/events/",
-          "mobile_web_url": "https://leekduck.com/events/",
-      },
-      "contents": contents,
-      "button_title": "이벤트 상세 보기",
-  }
-
-  data = {"template_object": json.dumps(template, ensure_ascii=False)}
-  res = requests.post(url, headers=headers, data=data, timeout=10)
-  if res.status_code != 200:
-    print("에러 응답:", res.text)
-  res.raise_for_status()
-  print("카카오톡 리스트 메시지 전송 성공:", res.json())
+    data = {"template_object": json.dumps(template, ensure_ascii=False)}
+    res = requests.post(url, headers=headers, data=data, timeout=10)
+    res.raise_for_status()
+    print(f"전송 완료 ({page_idx}/{total_pages}):", res.json())
+    time.sleep(0.5)
 
 
 if __name__ == "__main__":
@@ -239,4 +294,4 @@ if __name__ == "__main__":
   today_str = f"{now_kst.month}/{now_kst.day}({weekdays[now_kst.weekday()]})"
 
   events = get_today_events()
-  send_kakao_list_message(today_str, events)
+  send_kakao_chunked_lists(today_str, events)
