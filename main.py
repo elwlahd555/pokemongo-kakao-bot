@@ -4,6 +4,7 @@ import json
 import os
 import re
 import time
+import icalendar
 from nacl import encoding, public
 import pytz
 import recurring_ical_events
