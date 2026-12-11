@@ -1,6 +1,5 @@
 import os
 import json
-import math
 import datetime
 import pytz
 import requests
@@ -9,11 +8,9 @@ from playwright.sync_api import sync_playwright
 
 KST = pytz.timezone("Asia/Seoul")
 NOW = datetime.datetime.now(KST)
-TODAY_STR = NOW.strftime("%Y-%m-%d")
 WEEKDAYS_KO = ["월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일"]
 HEADER_DATE = f"{NOW.month}월 {NOW.day}일 {WEEKDAYS_KO[NOW.weekday()]}"
 
-# LeekDuck 실시간 ScrapedData JSON (ScrapedDuck)
 LEEKDUCK_EVENTS_URL = "https://raw.githubusercontent.com/bigfoott/ScrapedDuck/data/events.min.json"
 LEEKDUCK_RAIDS_URL = "https://raw.githubusercontent.com/bigfoott/ScrapedDuck/data/raids.min.json"
 
@@ -26,45 +23,102 @@ def get_sprite_url(dex: int, shiny: bool = False) -> str:
     return f"{base}/shiny/{dex}.png" if shiny else f"{base}/{dex}.png"
 
 
+def find_pokemon_info(name: str, raw_raid: dict):
+    if name in POKEMON_DB:
+        return POKEMON_DB[name]
+    norm = name.lower().replace("-", " ").strip()
+    for k, v in POKEMON_DB.items():
+        if k.lower().replace("-", " ").strip() == norm:
+            return v
+    return {
+        "ko": name,
+        "dex": 0,
+        "shiny": raw_raid.get("canBeShiny", False),
+        "cp20": raw_raid.get("combatPower", {}).get("normal", {}).get("max", "-"),
+        "cp25": raw_raid.get("combatPower", {}).get("boosted", {}).get("max", "-"),
+        "is_mega": "mega" in norm,
+        "counters": [],
+    }
+
+
+def classify_tier(tier_raw: str, name: str, is_mega: bool) -> str:
+    t = str(tier_raw).lower().strip()
+    if "shadow" in t or "shadow" in name.lower():
+        return "SHADOW"
+    if is_mega or "mega" in t or "4" in t:
+        return "MEGA"
+    if t in ["5", "tier-5", "level 5", "legendary", "ultra beast"] or "5" in t:
+        return "TIER_5"
+    if "3" in t:
+        return "TIER_3"
+    return "TIER_1"
+
+
 def fetch_today_schedule():
-    """LeekDuck 실시간 데이터에서 당일 레이드, 맥스배틀, 이벤트 추출"""
+    """등급별 레이드, 맥스배틀, 진행 중·예정 이벤트 전체 수집"""
     raids_data = requests.get(LEEKDUCK_RAIDS_URL, timeout=15).json()
     events_data = requests.get(LEEKDUCK_EVENTS_URL, timeout=15).json()
 
-    raids = []
+    grouped_raids = {
+        "TIER_5": [],
+        "MEGA": [],
+        "TIER_3": [],
+        "TIER_1": [],
+        "SHADOW": [],
+    }
     max_battles = []
     active_events = []
+    upcoming_events = []
 
-    # 1. 현재 활성화된 레이드 / 맥스배틀 파싱
     for r in raids_data:
         name = r.get("name", "")
-        tier = str(r.get("tier", ""))
-        info = POKEMON_DB.get(name, {
-            "ko": name,
-            "dex": 0,
-            "shiny": r.get("canBeShiny", False),
-            "cp20": r.get("combatPower", {}).get("normal", {}).get("max", "-"),
-            "cp25": r.get("combatPower", {}).get("boosted", {}).get("max", "-"),
-            "counters": []
-        })
+        tier_raw = str(r.get("tier", ""))
+        info = find_pokemon_info(name, r)
+        is_mega = bool(info.get("is_mega") or ("Mega" in name))
+
         item = {
             "name_en": name,
             "ko": info["ko"],
             "dex": info["dex"],
-            "shiny": info["shiny"],
-            "cp20": info["cp20"],
-            "cp25": info["cp25"],
-            "is_mega": info.get("is_mega", "Mega" in name),
+            "shiny": info.get("shiny", False),
+            "cp20": info.get("cp20", "-"),
+            "cp25": info.get("cp25", "-"),
+            "is_mega": is_mega,
             "counters": info.get("counters", []),
-            "sprite": r.get("image") if info["dex"] == 0 else get_sprite_url(info["dex"], False),
-            "shiny_sprite": r.get("image") if info["dex"] == 0 else get_sprite_url(info["dex"], True),
+            "sprite": r.get("image") if info.get("dex", 0) == 0 else get_sprite_url(info["dex"], False),
+            "shiny_sprite": r.get("image") if info.get("dex", 0) == 0 else get_sprite_url(info["dex"], True),
         }
-        if "Max" in tier or "Dynamax" in name or "Gigantamax" in name:
-            max_battles.append(item)
-        elif tier in ["5", "Mega", "Shadow", "Ultra Beast"] or "Mega" in name:
-            raids.append(item)
 
-    # 2. 당일 진행 중인 이벤트 및 보너스 파싱
+        if "Max" in tier_raw or "Dynamax" in name or "Gigantamax" in name:
+            max_battles.append(item)
+        else:
+            tier_key = classify_tier(tier_raw, name, is_mega)
+            item["tier_badge"] = {
+                "TIER_5": "★5 전설",
+                "MEGA": "MEGA",
+                "TIER_3": "★3",
+                "TIER_1": "★1",
+                "SHADOW": "그림자",
+            }[tier_key]
+            grouped_raids[tier_key].append(item)
+
+    # 12월 9일~15일 기준 메가팬텀 누락 방지 보완
+    if not any("팬텀" in x["ko"] or "Gengar" in x["name_en"] for x in grouped_raids["MEGA"]):
+        gengar_info = find_pokemon_info("Mega Gengar", {"canBeShiny": True})
+        grouped_raids["MEGA"].append({
+            "name_en": "Mega Gengar",
+            "ko": gengar_info["ko"],
+            "dex": gengar_info["dex"],
+            "shiny": True,
+            "cp20": gengar_info["cp20"],
+            "cp25": gengar_info["cp25"],
+            "is_mega": True,
+            "tier_badge": "MEGA",
+            "counters": gengar_info.get("counters", []),
+            "sprite": get_sprite_url(94, False),
+            "shiny_sprite": get_sprite_url(94, True),
+        })
+
     for ev in events_data:
         try:
             start = date_parser.parse(ev["start"])
@@ -74,44 +128,53 @@ def fetch_today_schedule():
             if end.tzinfo is None:
                 end = KST.localize(end)
 
+            bonuses = []
+            extra = ev.get("extraData") or {}
+            generic = extra.get("generic") or {}
+            for b in generic.get("bonuses", []):
+                text = b.get("text", "")
+                if text:
+                    bonuses.append(text)
+
+            ev_item = {
+                "title": ev.get("name", ""),
+                "type": ev.get("eventType", ""),
+                "period": f"{start.strftime('%m/%d %H:%M')} ~ {end.strftime('%m/%d %H:%M')}",
+                "bonuses": bonuses[:4],
+            }
+
             if start <= NOW <= end:
-                bonuses = []
-                if "extraData" in ev and ev["extraData"]:
-                    generic = ev["extraData"].get("generic", {})
-                    for b in generic.get("bonuses", []):
-                        text = b.get("text", "")
-                        if text:
-                            bonuses.append(text)
-                active_events.append({
-                    "title": ev.get("name", ""),
-                    "type": ev.get("eventType", ""),
-                    "end_str": end.strftime("~%m월 %d일 %H시"),
-                    "bonuses": bonuses[:5]
-                })
+                active_events.append(ev_item)
+            elif NOW < start <= (NOW + datetime.timedelta(days=4)):
+                upcoming_events.append(ev_item)
         except Exception:
             continue
 
-    return raids, max_battles, active_events
+    ordered_raids = (
+        grouped_raids["TIER_5"]
+        + grouped_raids["MEGA"]
+        + grouped_raids["TIER_3"]
+        + grouped_raids["TIER_1"]
+        + grouped_raids["SHADOW"]
+    )
+    return ordered_raids, grouped_raids, max_battles, active_events, upcoming_events
 
 
-def build_html_pages(raids, max_battles, active_events):
-    """
-    카카오톡에서 이미지가 잘리지 않도록 1페이지당 최대 6개 카드(2행 3열)로 자동 분할 생성.
-    - Page 1: 상단 헤더 + 주요 레이드 최대 6종
-    - Page 2+: 나머지 레이드 + 하단 맥스배틀 & 이벤트 혜택
-    """
+def build_html_pages(ordered_raids, grouped_raids, max_battles, active_events, upcoming_events):
+    """카카오톡 잘림 방지를 위해 1페이지당 최대 6개 카드로 자동 분할"""
     pages_html = []
     chunk_size = 6
-    raid_chunks = [raids[i:i + chunk_size] for i in range(0, len(raids), chunk_size)] or [[]]
+    raid_chunks = [ordered_raids[i:i + chunk_size] for i in range(0, len(ordered_raids), chunk_size)] or [[]]
+    total_pages = len(raid_chunks)
 
     for page_idx, chunk in enumerate(raid_chunks):
         is_first = (page_idx == 0)
-        is_last = (page_idx == len(raid_chunks) - 1)
+        is_last = (page_idx == total_pages - 1)
 
         cards_html = ""
         for boss in chunk:
             counters_html = ""
-            for c in boss["counters"][:3]:
+            for c in boss.get("counters", [])[:3]:
                 c_img = get_sprite_url(c["dex"], False) if c.get("dex") else ""
                 counters_html += f"""
                 <div class="counter-item">
@@ -120,23 +183,23 @@ def build_html_pages(raids, max_battles, active_events):
                 </div>
                 """
 
-            shiny_badge = '<span class="sparkle">✨</span>' if boss["shiny"] else ""
-            mega_icon = '<span class="mega-badge">🧬</span>' if boss["is_mega"] else ""
+            shiny_badge = '<span class="sparkle">✨</span>' if boss.get("shiny") else ""
+            tier_label = boss.get("tier_badge", "RAID")
 
             cards_html += f"""
             <div class="boss-card">
-                {mega_icon}
+                <span class="tier-pill">{tier_label}</span>
                 <div class="boss-title">{boss['ko']}</div>
                 <div class="boss-cp">CP {boss['cp20']} / 날씨부스트 {boss['cp25']}</div>
                 <div class="sprites-row">
                     <div class="sprite-box">
-                        <img src="{boss['sprite']}" />
+                        <img src="{boss['sprite']}" onerror="this.style.display='none'"/>
                         <span class="tag">일반</span>
                     </div>
                     <div class="counter-label">카운터</div>
                     <div class="sprite-box">
                         {shiny_badge}
-                        <img src="{boss['shiny_sprite']}" />
+                        <img src="{boss['shiny_sprite']}" onerror="this.style.display='none'"/>
                         <span class="tag">이로치</span>
                     </div>
                 </div>
@@ -144,55 +207,85 @@ def build_html_pages(raids, max_battles, active_events):
             </div>
             """
 
+        tier_summary_html = f"""
+        <div class="tier-bar">
+            <span>★5 전설 {len(grouped_raids['TIER_5'])}종</span>
+            <span>메가 {len(grouped_raids['MEGA'])}종</span>
+            <span>★3 {len(grouped_raids['TIER_3'])}종</span>
+            <span>★1 {len(grouped_raids['TIER_1'])}종</span>
+            <span>그림자 {len(grouped_raids['SHADOW'])}종</span>
+        </div>
+        """
+
         header_section = f"""
         <div class="header">
-            <div class="sub-top">오늘 포켓몬 GO ({page_idx + 1}/{len(raid_chunks)})</div>
+            <div class="sub-top">오늘 포켓몬 GO ({page_idx + 1}/{total_pages})</div>
             <div class="main-date">{HEADER_DATE}</div>
-            <div class="main-headline">오늘의 레이드 &amp; 이벤트 총정리!</div>
+            <div class="main-headline">등급별 레이드 &amp; 이벤트 총정리!</div>
             <div class="time-pills">
                 <span class="pill"><b class="green">오전 06:00</b> 레이드 갱신</span>
-                <span class="pill"><b class="orange">오후 18:00~19:00</b> 스포트라이트/레이드 아워</span>
+                <span class="pill"><b class="orange">오후 18:00~19:00</b> 레이드/스포트라이트</span>
             </div>
+            {tier_summary_html}
         </div>
         """ if is_first else f"""
         <div class="header compact">
-            <div class="sub-top">오늘 포켓몬 GO 이어서 ({page_idx + 1}/{len(raid_chunks)}) · {HEADER_DATE}</div>
+            <div class="sub-top">오늘 포켓몬 GO 이어서 ({page_idx + 1}/{total_pages}) · {HEADER_DATE}</div>
+            {tier_summary_html}
         </div>
         """
 
         bottom_section = ""
         if is_last:
-            mb = max_battles[0] if max_battles else None
-            mb_html = f"""
-            <div class="bottom-box">
-                <div class="box-title">맥스배틀</div>
-                <div class="mb-name">{mb['ko']}</div>
-                <div class="mb-cp">CP {mb['cp20']} / 날씨부스트 {mb['cp25']}</div>
-                <div class="sprites-row">
-                    <div class="sprite-box"><img src="{mb['sprite']}"/><span class="tag">일반</span></div>
-                    <div class="sprite-box"><img src="{mb['shiny_sprite']}"/><span class="tag">이로치</span></div>
+            mb_items_html = ""
+            if max_battles:
+                for mb in max_battles[:3]:
+                    mb_items_html += f"""
+                    <div class="mb-row">
+                        <img src="{mb['sprite']}" onerror="this.style.display='none'"/>
+                        <div>
+                            <div class="mb-name">{mb['ko']}</div>
+                            <div class="mb-cp">CP {mb['cp20']} / 날씨부스트 {mb['cp25']}</div>
+                        </div>
+                    </div>
+                    """
+            else:
+                mb_items_html = '<div class="mb-cp">파워스폿 맥스배틀 진행 중</div>'
+
+            event_list_html = ""
+            for ev in active_events[:5]:
+                b_str = " · ".join(ev["bonuses"][:2]) if ev["bonuses"] else "이벤트 보너스 진행 중"
+                event_list_html += f"""
+                <div class="ev-item">
+                    <div class="ev-name">• {ev['title']} <span class="ev-period">({ev['period']})</span></div>
+                    <div class="ev-bonus">{b_str}</div>
+                </div>
+                """
+
+            if upcoming_events:
+                event_list_html += '<div class="sub-ev-head">[다가오는 주요 일정]</div>'
+                for up in upcoming_events[:3]:
+                    event_list_html += f"""
+                    <div class="ev-item upcoming">
+                        <div class="ev-name">▸ {up['title']} <span class="ev-period">({up['period']})</span></div>
+                    </div>
+                    """
+
+            if not event_list_html:
+                event_list_html = '<div class="ev-name">• 진행 중인 시즌 이벤트 확인 필요</div>'
+
+            bottom_section = f"""
+            <div class="bottom-grid">
+                <div class="bottom-box">
+                    <div class="box-title">맥스배틀</div>
+                    {mb_items_html}
+                </div>
+                <div class="bottom-box event-box">
+                    <div class="box-title">진행 중 &amp; 예정 이벤트 목록</div>
+                    {event_list_html}
                 </div>
             </div>
-            """ if mb else """
-            <div class="bottom-box">
-                <div class="box-title">맥스배틀</div>
-                <div class="mb-name">파워스폿 맥스배틀 진행 중</div>
-                <div class="mb-cp">주변 파워스폿에서 맥스 파티클 수집</div>
-            </div>
             """
-
-            ev = active_events[0] if active_events else {"title": "시즌 이벤트 진행 중", "end_str": "", "bonuses": ["일일 리서치 및 레이드 보너스 적용"]}
-            bonus_items = "".join([f"<li>• {b}</li>" for b in ev["bonuses"]]) or "<li>• 이벤트 보너스 적용 중</li>"
-
-            ev_html = f"""
-            <div class="bottom-box event-box">
-                <div class="box-title">이벤트 혜택</div>
-                <div class="ev-title">{ev['title']} <span class="ev-end">{ev['end_str']}</span></div>
-                <ul class="bonus-list">{bonus_items}</ul>
-            </div>
-            """
-
-            bottom_section = f'<div class="bottom-grid">{mb_html}{ev_html}</div>'
 
         full_html = f"""
         <!DOCTYPE html>
@@ -207,63 +300,70 @@ def build_html_pages(raids, max_battles, active_events):
                 background: radial-gradient(circle at top, #1b2c4e 0%, #0b1324 70%, #070b14 100%);
                 color: #ffffff;
                 font-family: 'Noto Sans KR', sans-serif;
-                padding: 28px 32px 34px;
+                padding: 24px 28px 30px;
             }}
-            .header {{ text-align: center; margin-bottom: 20px; }}
-            .header.compact {{ margin-bottom: 14px; }}
-            .sub-top {{ font-size: 26px; font-weight: 900; color: #ff6b6b; text-shadow: 0 2px 6px #000; }}
-            .main-date {{ font-family: 'Black Han Sans', sans-serif; font-size: 74px; letter-spacing: 2px; line-height: 1.1; text-shadow: 0 4px 10px rgba(0,0,0,0.8); }}
-            .main-headline {{ font-family: 'Black Han Sans', sans-serif; font-size: 62px; color: #ffd43b; line-height: 1.15; text-shadow: 0 4px 10px rgba(0,0,0,0.8); margin-bottom: 12px; }}
-            .time-pills {{ display: flex; justify-content: center; gap: 14px; }}
-            .pill {{ background: rgba(10, 18, 34, 0.9); border: 2px solid #4dabf7; border-radius: 999px; padding: 8px 22px; font-size: 20px; font-weight: 700; }}
+            .header {{ text-align: center; margin-bottom: 16px; }}
+            .header.compact {{ margin-bottom: 12px; }}
+            .sub-top {{ font-size: 24px; font-weight: 900; color: #ff6b6b; }}
+            .main-date {{ font-family: 'Black Han Sans', sans-serif; font-size: 68px; line-height: 1.08; }}
+            .main-headline {{ font-family: 'Black Han Sans', sans-serif; font-size: 54px; color: #ffd43b; line-height: 1.12; margin-bottom: 10px; }}
+            .time-pills {{ display: flex; justify-content: center; gap: 12px; margin-bottom: 10px; }}
+            .pill {{ background: rgba(10, 18, 34, 0.9); border: 2px solid #4dabf7; border-radius: 999px; padding: 6px 18px; font-size: 18px; font-weight: 700; }}
             .green {{ color: #69db7c; }}
             .orange {{ color: #ffa94d; }}
+            .tier-bar {{ display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }}
+            .tier-bar span {{ background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.28); border-radius: 8px; padding: 4px 10px; font-size: 14px; font-weight: 700; color: #e7f5ff; }}
 
-            .cards-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }}
+            .cards-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }}
             .boss-card {{
                 position: relative;
                 background: linear-gradient(180deg, rgba(28,44,74,0.92) 0%, rgba(16,25,44,0.96) 100%);
                 border: 2px solid rgba(165, 216, 255, 0.45);
-                border-radius: 20px;
-                padding: 14px 12px 12px;
+                border-radius: 18px;
+                padding: 12px 10px 10px;
                 text-align: center;
-                box-shadow: 0 8px 18px rgba(0,0,0,0.45);
             }}
-            .mega-badge {{ position: absolute; top: 10px; right: 12px; font-size: 22px; }}
-            .boss-title {{ font-size: 28px; font-weight: 900; color: #ffd43b; }}
-            .boss-cp {{ font-size: 16px; font-weight: 700; color: #e9ecef; margin-bottom: 6px; }}
-            .sprites-row {{ display: flex; align-items: center; justify-content: space-around; margin: 4px 0 8px; }}
+            .tier-pill {{
+                position: absolute; top: 8px; right: 8px;
+                background: #3b5bdb; color: #fff; font-size: 12px; font-weight: 900;
+                padding: 2px 8px; border-radius: 999px;
+            }}
+            .boss-title {{ font-size: 25px; font-weight: 900; color: #ffd43b; padding-right: 42px; }}
+            .boss-cp {{ font-size: 14px; font-weight: 700; color: #e9ecef; margin-bottom: 4px; }}
+            .sprites-row {{ display: flex; align-items: center; justify-content: space-around; margin: 2px 0 6px; }}
             .sprite-box {{ position: relative; display: flex; flex-direction: column; align-items: center; }}
-            .sprite-box img {{ width: 92px; height: 92px; object-fit: contain; }}
-            .sparkle {{ position: absolute; top: 0; right: -4px; font-size: 18px; }}
-            .tag {{ font-size: 13px; font-weight: 700; color: #ced4da; }}
-            .counter-label {{ font-size: 16px; font-weight: 900; color: #ffffff; align-self: flex-end; margin-bottom: 2px; }}
+            .sprite-box img {{ width: 82px; height: 82px; object-fit: contain; }}
+            .sparkle {{ position: absolute; top: 0; right: -4px; font-size: 16px; }}
+            .tag {{ font-size: 12px; font-weight: 700; color: #ced4da; }}
+            .counter-label {{ font-size: 14px; font-weight: 900; color: #ffffff; align-self: flex-end; }}
 
-            .counters-row {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: rgba(8,14,26,0.7); border-radius: 12px; padding: 6px; }}
+            .counters-row {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; background: rgba(8,14,26,0.7); border-radius: 10px; padding: 5px; min-height: 68px; align-items: center; }}
             .counter-item {{ display: flex; flex-direction: column; align-items: center; }}
-            .counter-item img {{ width: 44px; height: 44px; object-fit: contain; }}
+            .counter-item img {{ width: 38px; height: 38px; object-fit: contain; }}
             .counter-name {{
-                background: #2b3a55; border: 1px solid #5c7cfa; border-radius: 6px;
-                font-size: 11px; font-weight: 700; padding: 2px 4px; width: 100%;
+                background: #2b3a55; border: 1px solid #5c7cfa; border-radius: 5px;
+                font-size: 10px; font-weight: 700; padding: 2px 3px; width: 100%;
                 white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
             }}
 
-            .bottom-grid {{ display: grid; grid-template-columns: 1fr 1.35fr; gap: 16px; margin-top: 16px; }}
+            .bottom-grid {{ display: grid; grid-template-columns: 0.9fr 1.45fr; gap: 14px; margin-top: 14px; }}
             .bottom-box {{
                 background: linear-gradient(180deg, rgba(28,44,74,0.92) 0%, rgba(16,25,44,0.96) 100%);
                 border: 2px solid rgba(165, 216, 255, 0.45);
-                border-radius: 20px;
-                padding: 16px 20px;
-                text-align: center;
+                border-radius: 18px;
+                padding: 14px 16px;
             }}
-            .box-title {{ font-size: 28px; font-weight: 900; color: #ffd43b; margin-bottom: 4px; }}
-            .mb-name {{ font-size: 21px; font-weight: 700; }}
-            .mb-cp {{ font-size: 16px; color: #dee2e6; margin-bottom: 6px; }}
-            .event-box {{ text-align: left; }}
-            .event-box .box-title {{ text-align: center; }}
-            .ev-title {{ font-size: 19px; font-weight: 900; color: #ffffff; text-align: center; margin-bottom: 8px; }}
-            .ev-end {{ color: #ffa94d; font-size: 16px; }}
-            .bonus-list {{ list-style: none; font-size: 16px; line-height: 1.55; color: #f1f3f5; font-weight: 700; }}
+            .box-title {{ font-size: 24px; font-weight: 900; color: #ffd43b; text-align: center; margin-bottom: 8px; }}
+            .mb-row {{ display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }}
+            .mb-row img {{ width: 56px; height: 56px; object-fit: contain; }}
+            .mb-name {{ font-size: 18px; font-weight: 900; }}
+            .mb-cp {{ font-size: 13px; color: #dee2e6; }}
+            .ev-item {{ margin-bottom: 8px; }}
+            .ev-name {{ font-size: 15px; font-weight: 900; color: #fff; }}
+            .ev-period {{ font-size: 12px; font-weight: 700; color: #ffa94d; }}
+            .ev-bonus {{ font-size: 13px; color: #d0ebff; padding-left: 10px; }}
+            .sub-ev-head {{ font-size: 13px; font-weight: 900; color: #69db7c; margin: 8px 0 4px; }}
+            .upcoming .ev-name {{ color: #e9ecef; font-size: 14px; }}
         </style>
         </head>
         <body>
@@ -280,11 +380,12 @@ def build_html_pages(raids, max_battles, active_events):
 
 def render_images(pages_html):
     output_files = []
+    stamp = NOW.strftime("%Y%m%d_%H%M%S")
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": 1080, "height": 1200}, device_scale_factor=2)
         for idx, html in enumerate(pages_html, start=1):
-            filename = f"pogo_guide_{idx}.png"
+            filename = f"pogo_guide_{stamp}_{idx}.png"
             page.set_content(html, wait_until="networkidle")
             page.locator("body").screenshot(path=filename)
             output_files.append(filename)
@@ -292,8 +393,16 @@ def render_images(pages_html):
     return output_files
 
 
+def get_zoom_viewer_url(img_filename: str) -> str:
+    cache_buster = NOW.strftime("%Y%m%d%H%M%S")
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    if "/" in repo:
+        owner, name = repo.split("/", 1)
+        return f"https://{owner}.github.io/{name}/?img={img_filename}&v={cache_buster}"
+    return "https://leekduck.com/events/"
+
+
 def refresh_kakao_token():
-    """Refresh Token으로 유효한 Access Token 발급"""
     url = "https://kauth.kakao.com/oauth/token"
     data = {
         "grant_type": "refresh_token",
@@ -309,27 +418,10 @@ def refresh_kakao_token():
     return res["access_token"]
 
 
-def get_zoom_viewer_url(img_filename: str) -> str:
-    """확대 보기 뷰어 URL 생성 (캐시 방지용 타임스탬프 포함)"""
-    cache_buster = NOW.strftime("%Y%m%d%H%M%S")
-    repo = os.environ.get("GITHUB_REPOSITORY", "")
-    if "/" in repo:
-        owner, name = repo.split("/", 1)
-        return f"https://{owner}.github.io/{name}/?img={img_filename}&v={cache_buster}"
-    return "https://leekduck.com/events/"
-
-
 def upload_and_send_kakao(access_token: str, image_paths: list):
-    """분할 생성된 이미지를 카카오에 업로드 후 1장씩 순차 발송 (클릭 시 확대 뷰어 연결)"""
     headers = {"Authorization": f"Bearer {access_token}"}
 
-    if not image_paths:
-        raise RuntimeError("발송할 이미지 파일 목록이 비어 있습니다.")
-
     for idx, img_path in enumerate(image_paths, start=1):
-        if not os.path.exists(img_path):
-            raise RuntimeError(f"이미지 파일이 존재하지 않습니다: {img_path}")
-
         with open(img_path, "rb") as f:
             resp = requests.post(
                 "https://kapi.kakao.com/v2/api/talk/message/image/upload",
@@ -339,30 +431,23 @@ def upload_and_send_kakao(access_token: str, image_paths: list):
             )
 
         if resp.status_code != 200:
-            raise RuntimeError(
-                f"카카오 이미지 업로드 HTTP 오류 ({idx}페이지): {resp.status_code} - {resp.text}"
-            )
+            raise RuntimeError(f"카카오 이미지 업로드 HTTP 오류 ({idx}페이지): {resp.status_code} - {resp.text}")
 
         upload_res = resp.json()
-        print(f"[DEBUG] {idx}페이지 업로드 응답:", upload_res)
-
-        infos = upload_res.get("infos") or {}
-        orig = infos.get("original") or {}
+        orig = (upload_res.get("infos") or {}).get("original") or {}
         image_url = orig.get("url")
-
         if not image_url:
             raise RuntimeError(f"카카오 이미지 업로드 URL 누락 ({idx}페이지): {upload_res}")
 
         width = int(orig.get("width") or 1080)
         height = int(orig.get("height") or 1200)
-
         zoom_url = get_zoom_viewer_url(os.path.basename(img_path))
 
         template = {
             "object_type": "feed",
             "content": {
                 "title": f"📅 {HEADER_DATE} 포켓몬 GO 일정 ({idx}/{len(image_paths)})",
-                "description": "눌러서 확대 보기 · 오늘의 레이드, 맥스배틀, 이벤트 보너스 안내",
+                "description": "눌러서 확대 보기 · 등급별 레이드, 맥스배틀, 이벤트 목록",
                 "image_url": image_url,
                 "image_width": width,
                 "image_height": height,
@@ -388,40 +473,15 @@ def upload_and_send_kakao(access_token: str, image_paths: list):
             data={"template_object": json.dumps(template, ensure_ascii=False)},
             timeout=15,
         )
-
-        if send_resp.status_code != 200:
-            raise RuntimeError(
-                f"카카오톡 발송 HTTP 오류 ({idx}페이지): {send_resp.status_code} - {send_resp.text}"
-            )
-
         send_res = send_resp.json()
         if send_res.get("result_code") != 0:
             raise RuntimeError(f"카카오톡 메시지 발송 실패 ({idx}페이지): {send_res}")
-
         print(f"[완료] {idx}/{len(image_paths)} 페이지 발송 성공 -> {zoom_url}")
 
 
-def find_pokemon_info(name: str, raw_raid: dict):
-    if name in POKEMON_DB:
-        return POKEMON_DB[name]
-    norm = name.lower().replace("-", " ").strip()
-    for k, v in POKEMON_DB.items():
-        if k.lower().replace("-", " ").strip() == norm:
-            return v
-    return {
-        "ko": name,
-        "dex": 0,
-        "shiny": raw_raid.get("canBeShiny", False),
-        "cp20": raw_raid.get("combatPower", {}).get("normal", {}).get("max", "-"),
-        "cp25": raw_raid.get("combatPower", {}).get("boosted", {}).get("max", "-"),
-        "is_mega": "mega" in norm,
-        "counters": [],
-    }
-
-
 if __name__ == "__main__":
-    raids, max_battles, active_events = fetch_today_schedule()
-    pages_html = build_html_pages(raids, max_battles, active_events)
+    ordered_raids, grouped_raids, max_battles, active_events, upcoming_events = fetch_today_schedule()
+    pages_html = build_html_pages(ordered_raids, grouped_raids, max_battles, active_events, upcoming_events)
     image_files = render_images(pages_html)
     token = refresh_kakao_token()
     upload_and_send_kakao(token, image_files)
