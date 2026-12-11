@@ -371,14 +371,18 @@ def build_single_page_html(grouped_raids, max_battles, active_events):
 
 
 def render_single_image(html: str) -> list:
-    """항상 한 장(pogo_guide_{stamp}_1.png)으로 캡처"""
+    """항상 한 장 생성 후 docs/schedules/latest.png 로도 동기화"""
     stamp = NOW.strftime("%Y%m%d_%H%M%S")
     filename = f"pogo_guide_{stamp}_1.png"
+    os.makedirs("docs/schedules", exist_ok=True)
+    latest_path = os.path.join("docs", "schedules", "latest.png")
+
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": 1280, "height": 1400}, device_scale_factor=2)
         page.set_content(html, wait_until="networkidle")
         page.locator("body").screenshot(path=filename)
+        page.locator("body").screenshot(path=latest_path)
         browser.close()
     return [filename]
 
@@ -388,7 +392,7 @@ def get_zoom_viewer_url(img_filename: str) -> str:
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     if "/" in repo:
         owner, name = repo.split("/", 1)
-        return f"https://{owner}.github.io/{name}/?img={img_filename}&v={cache_buster}"
+        return f"https://{owner}.github.io/{name}/?img=latest.png&v={cache_buster}"
     return "https://leekduck.com/events/"
 
 
