@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
+  <title>포켓몬 GO 일정 확대 보기</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0b1324;
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "Noto Sans KR", sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 12px;
+      gap: 12px;
+    }
+    .toolbar {
+      display: flex;
+      gap: 8px;
+      position: sticky;
+      top: 10px;
+      z-index: 10;
+      background: rgba(15, 23, 42, 0.92);
+      padding: 8px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+    }
+    button {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.secondary { background: #334155; }
+    .stage {
+      width: 100%;
+      overflow: auto;
+      display: flex;
+      justify-content: center;
+    }
+    img#target {
+      width: 100%;
+      max-width: 1080px;
+      height: auto;
+      border-radius: 12px;
+      transition: transform 0.2s ease;
+      transform-origin: top center;
+    }
+    img#target.zoomed {
+      transform: scale(1.65);
+      max-width: none;
+      width: 1080px;
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <button id="zoomBtn" onclick="toggleZoom()">🔍 확대/축소</button>
+    <button class="secondary" onclick="resetZoom()">원래 크기</button>
+  </div>
+  <div class="stage">
+    <img id="target" alt="포켓몬 GO 일정표" onclick="toggleZoom()" />
+  </div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const imgName = params.get("img") || "pogo_guide_1.png";
+    const imgEl = document.getElementById("target");
+    imgEl.src = "./schedules/" + encodeURIComponent(imgName) + "?t=" + Date.now();
+
+    function toggleZoom() {
+      imgEl.classList.toggle("zoomed");
+    }
+    function resetZoom() {
+      imgEl.classList.remove("zoomed");
+    }
+  </script>
+</body>
+</html>
