@@ -3,6 +3,7 @@ import json
 import datetime
 import pytz
 import requests
+import time
 from dateutil import parser as date_parser
 from playwright.sync_api import sync_playwright
 
@@ -401,8 +402,8 @@ def get_zoom_viewer_url(img_filename: str) -> str:
         return f"https://{owner}.github.io/{name}/?img={img_filename}&v={cache_buster}"
     return "https://leekduck.com/events/"
 
-
 def refresh_kakao_token():
+    """일시적 네트워크 타임아웃을 대비해 재시도하며 카카오 Access Token 갱신"""
     url = "https://kauth.kakao.com/oauth/token"
     data = {
         "grant_type": "refresh_token",
@@ -412,11 +413,23 @@ def refresh_kakao_token():
     if os.environ.get("KAKAO_CLIENT_SECRET"):
         data["client_secret"] = os.environ["KAKAO_CLIENT_SECRET"]
 
-    res = requests.post(url, data=data, timeout=15).json()
-    if "access_token" not in res:
-        raise RuntimeError(f"카카오 토큰 갱신 실패: {res}")
-    return res["access_token"]
+    max_attempts = 4
+    last_err = None
 
+    for attempt in range(1, max_attempts + 1):
+        try:
+            resp = requests.post(url, data=data, timeout=(10, 20))
+            res = resp.json()
+            if "access_token" not in res:
+                raise RuntimeError(f"카카오 토큰 갱신 실패: {res}")
+            return res["access_token"]
+        except Exception as e:
+            last_err = e
+            print(f"[WARN] 카카오 토큰 요청 실패 ({attempt}/{max_attempts}회차): {e}")
+            if attempt < max_attempts:
+                time.sleep(3 * attempt)
+
+    raise RuntimeError(f"카카오 토큰 갱신 최종 실패 ({max_attempts}회 재시도): {last_err}")
 
 def upload_and_send_kakao(access_token: str, image_paths: list):
     headers = {"Authorization": f"Bearer {access_token}"}
