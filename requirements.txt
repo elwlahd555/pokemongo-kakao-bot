@@ -4,3 +4,6 @@ recurring-ical-events
 pytz
 PyNaCl
 Pillow
+playwright
+beautifulsoup4
+python-dateutil
