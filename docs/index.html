@@ -68,11 +68,13 @@
   <div class="stage">
     <img id="target" alt="포켓몬 GO 일정표" onclick="toggleZoom()" />
   </div>
-  <script>
+<script>
     const params = new URLSearchParams(location.search);
-    const imgName = params.get("img") || "pogo_guide_1.png";
+    const rawImg = params.get("img") || "latest.png";
+    const safeImg = rawImg.replace(/[^a-zA-Z0-9._-]/g, "");
+    const ver = params.get("v") || Date.now();
     const imgEl = document.getElementById("target");
-    imgEl.src = "./schedules/" + encodeURIComponent(imgName) + "?t=" + Date.now();
+    imgEl.src = "./schedules/" + encodeURIComponent(safeImg) + "?v=" + encodeURIComponent(ver);
 
     function toggleZoom() {
       imgEl.classList.toggle("zoomed");
