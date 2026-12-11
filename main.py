@@ -370,6 +370,30 @@ def upload_and_send_kakao(access_token: str, image_paths: list):
             raise RuntimeError(f"카카오톡 메시지 발송 실패 ({idx}페이지): {send_res}")
         print(f"[완료] {idx}/{len(image_paths)} 페이지 발송 성공")
 
+def find_pokemon_info(name: str, raw_raid: dict):
+    if name in POKEMON_DB:
+        return POKEMON_DB[name]
+    norm = name.lower().replace("-", " ").strip()
+    for k, v in POKEMON_DB.items():
+        if k.lower().replace("-", " ").strip() == norm:
+            return v
+    return {
+        "ko": name,
+        "dex": 0,
+        "shiny": raw_raid.get("canBeShiny", False),
+        "cp20": raw_raid.get("combatPower", {}).get("normal", {}).get("max", "-"),
+        "cp25": raw_raid.get("combatPower", {}).get("boosted", {}).get("max", "-"),
+        "is_mega": "mega" in norm,
+        "counters": [],
+    }
+
+def get_zoom_viewer_url(img_filename: str) -> str:
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    if "/" in repo:
+        owner, name = repo.split("/", 1)
+        return f"https://{owner}.github.io/{name}/?img={img_filename}"
+    return "https://leekduck.com/events/"
+
 if __name__ == "__main__":
     raids, max_battles, active_events = fetch_today_schedule()
     pages_html = build_html_pages(raids, max_battles, active_events)
