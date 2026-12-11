@@ -5,6 +5,9 @@ on:
     - cron: '0 23 * * *'   # 매일 한국시간(KST) 08:00 실행
   workflow_dispatch:       # 수동 테스트 실행 버튼 활성화
 
+permissions:
+  contents: write
+
 jobs:
   send-schedule:
     runs-on: ubuntu-latest
@@ -27,4 +30,17 @@ jobs:
           KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
           KAKAO_REFRESH_TOKEN: ${{ secrets.KAKAO_REFRESH_TOKEN }}
           KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: python main.py
+
+      - name: Commit generated schedule images
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          mkdir -p docs/schedules
+          cp -f pogo_guide_*.png docs/schedules/ 2>/dev/null || true
+          git add docs/
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update daily pogo schedule images"
+            git push
+          fi
