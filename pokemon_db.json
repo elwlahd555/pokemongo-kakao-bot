@@ -103,6 +103,22 @@
       {"ko": "가이오가", "dex": 382}
     ]
   },
+  "Shadow Dialga": {
+    "ko": "그림자 디아루가", "dex": 483, "shiny": true, "cp20": 2307, "cp25": 2884,
+    "counters": [
+      {"ko": "메가루카리오", "dex": 448},
+      {"ko": "원시그란돈", "dex": 383},
+      {"ko": "메가한카리아스", "dex": 445}
+    ]
+  },
+  "Starly": {
+    "ko": "찌르꼬", "dex": 396, "shiny": true, "cp20": 480, "cp25": 600,
+    "counters": []
+  },
+  "Bergmite": {
+    "ko": "퓨리베네", "dex": 712, "shiny": true, "cp20": 720, "cp25": 900,
+    "counters": []
+  },
   "Deino": {
     "ko": "모노두", "dex": 633, "shiny": true, "cp20": 606, "cp25": 758,
     "counters": [
@@ -112,3 +128,5 @@
     ]
   }
 }
+
+
