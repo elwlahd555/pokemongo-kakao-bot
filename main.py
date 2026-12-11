@@ -314,20 +314,26 @@ def upload_and_send_kakao(access_token: str, image_paths: list):
     headers = {"Authorization": f"Bearer {access_token}"}
 
     for idx, img_path in enumerate(image_paths, start=1):
-        # 1. 카카오 이미지 서버에 업로드
         with open(img_path, "rb") as f:
-            upload_res = requests.post(
+            resp = requests.post(
                 "https://kapi.kakao.com/v2/api/talk/memo/default/upload",
                 headers=headers,
                 files={"file": f},
-                timeout=20
-            ).json()
+                timeout=20,
+            )
 
-        image_url = upload_res["infos"]["original"]["url"]
-        width = upload_res["infos"]["original"]["width"]
-        height = upload_res["infos"]["original"]["height"]
+        if resp.status_code != 200:
+            raise RuntimeError(f"카카오 이미지 업로드 HTTP 오류 ({idx}페이지): {resp.status_code} - {resp.text}")
 
-        # 2. 피드(Feed) 템플릿으로 나에게 보내기 (실제 이미지 비율 그대로 전달해 크롭 방지)
+        upload_res = resp.json()
+        if "infos" not in upload_res or "original" not in upload_res["infos"]:
+            raise RuntimeError(f"카카오 이미지 업로드 응답 형식 이상 ({idx}페이지): {upload_res}")
+
+        orig = upload_res["infos"]["original"]
+        image_url = orig["url"]
+        width = orig.get("width", 1080)
+        height = orig.get("height", 1200)
+
         template = {
             "object_type": "feed",
             "content": {
@@ -338,31 +344,31 @@ def upload_and_send_kakao(access_token: str, image_paths: list):
                 "image_height": height,
                 "link": {
                     "web_url": "https://leekduck.com/events/",
-                    "mobile_web_url": "https://leekduck.com/events/"
-                }
+                    "mobile_web_url": "https://leekduck.com/events/",
+                },
             },
             "buttons": [
                 {
                     "title": "상세 일정 보기",
                     "link": {
                         "web_url": "https://leekduck.com/events/",
-                        "mobile_web_url": "https://leekduck.com/events/"
-                    }
+                        "mobile_web_url": "https://leekduck.com/events/",
+                    },
                 }
-            ]
+            ],
         }
 
-        send_res = requests.post(
+        send_resp = requests.post(
             "https://kapi.kakao.com/v2/api/talk/memo/default/send",
             headers=headers,
             data={"template_object": json.dumps(template, ensure_ascii=False)},
-            timeout=15
-        ).json()
+            timeout=15,
+        )
+        send_res = send_resp.json()
 
         if send_res.get("result_code") != 0:
             raise RuntimeError(f"카카오톡 메시지 발송 실패 ({idx}페이지): {send_res}")
         print(f"[완료] {idx}/{len(image_paths)} 페이지 발송 성공")
-
 
 if __name__ == "__main__":
     raids, max_battles, active_events = fetch_today_schedule()
