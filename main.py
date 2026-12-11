@@ -18,6 +18,27 @@ LEEKDUCK_RAIDS_URL = "https://raw.githubusercontent.com/bigfoott/ScrapedDuck/dat
 with open("pokemon_db.json", "r", encoding="utf-8") as f:
     POKEMON_DB = json.load(f)
 
+# 포켓몬 이름 기준 등급 강제 교정 사전 (API tier 문자열이 모호하거나 잘못 올 때 교정)
+KNOWN_TIER_BY_NAME = {
+    "mega gengar": "MEGA",
+    "latias": "TIER_5",
+    "latios": "TIER_5",
+    "heatran": "TIER_5",
+    "cobalion": "TIER_5",
+    "terrakion": "TIER_5",
+    "virizion": "TIER_5",
+    "regieleki": "TIER_5",
+    "regidrago": "TIER_5",
+    "rillaboom": "TIER_3",
+    "garchomp": "TIER_3",
+    "alolan raichu": "TIER_3",
+    "raichu": "TIER_3",
+    "bagon": "TIER_1",
+    "litten": "TIER_1",
+    "frigibax": "TIER_1",
+    "shadow dialga": "SHADOW",
+}
+
 
 def get_sprite_url(dex: int, shiny: bool = False) -> str:
     if not dex:
@@ -56,22 +77,28 @@ def find_pokemon_info(name: str, raw_raid: dict):
 
 
 def classify_tier(tier_raw: str, name: str, is_mega: bool) -> str:
-    t = str(tier_raw).lower().strip()
-    if "shadow" in t or "shadow" in name.lower():
+    norm_name = name.lower().replace("-", " ").strip()
+    if norm_name in KNOWN_TIER_BY_NAME:
+        return KNOWN_TIER_BY_NAME[norm_name]
+
+    t = str(tier_raw).lower().replace("_", "-").strip()
+    if "shadow" in t or norm_name.startswith("shadow "):
         return "SHADOW"
-    if is_mega or "mega" in t or t in ["4", "tier-4", "level 4", "mega raid"]:
+    if is_mega or "mega" in t or norm_name.startswith("mega "):
         return "MEGA"
-    if t in ["5", "tier-5", "level 5", "legendary", "ultra beast", "five-star"]:
+    if t in ["5", "tier-5", "level-5", "legendary", "ultra-beast", "five-star", "5-star"]:
         return "TIER_5"
-    if t in ["3", "tier-3", "level 3", "three-star"]:
+    if t in ["3", "tier-3", "level-3", "three-star", "3-star"]:
         return "TIER_3"
+    if t in ["1", "tier-1", "level-1", "one-star", "1-star"]:
+        return "TIER_1"
     return "TIER_1"
 
 
 def make_boss_item(name: str, tier_key: str, raw_raid: dict):
     info = find_pokemon_info(name, raw_raid)
     dex = info.get("dex", 0)
-    is_mega = bool(info.get("is_mega") or ("mega" in name.lower()))
+    is_mega = bool(info.get("is_mega") or ("mega" in name.lower()) or (tier_key == "MEGA"))
     raw_img = raw_raid.get("image") or ""
 
     return {
@@ -99,7 +126,7 @@ def parse_kst_dt(val: str):
 
 
 def fetch_today_schedule():
-    """오늘(NOW) 기준 실제 실시간 레이드/맥스배틀/이벤트 데이터만 수집"""
+    """오늘(NOW) 기준 실제 실시간 레이드/맥스배틀/이벤트 데이터 수집 및 등급 정확도 보정"""
     grouped_raids = {
         "TIER_5": [],
         "MEGA": [],
@@ -125,7 +152,6 @@ def fetch_today_schedule():
         if not name:
             continue
 
-        # 레이드 기간 정보가 있다면 현재 시각 기준으로 필터링
         r_start = parse_kst_dt(r.get("start"))
         r_end = parse_kst_dt(r.get("end"))
         if r_start and NOW < r_start:
@@ -139,12 +165,12 @@ def fetch_today_schedule():
 
         if "max" in tier_raw.lower() or "dynamax" in name.lower() or "gigantamax" in name.lower():
             item = make_boss_item(name, "MAX", r)
-            if not any(x["name_en"] == item["name_en"] for x in max_battles):
+            if not any(x["ko"] == item["ko"] for x in max_battles):
                 max_battles.append(item)
         else:
             tier_key = classify_tier(tier_raw, name, is_mega)
             item = make_boss_item(name, tier_key, r)
-            if not any(x["name_en"] == item["name_en"] and x["tier_key"] == tier_key for x in grouped_raids[tier_key]):
+            if not any(x["ko"] == item["ko"] and x["tier_key"] == tier_key for x in grouped_raids[tier_key]):
                 grouped_raids[tier_key].append(item)
 
     for ev in events_data:
@@ -194,8 +220,6 @@ def fetch_today_schedule():
 
 
 def build_single_page_html(grouped_raids, max_battles, active_events, today_spotlights, today_comm_days):
-    """오늘 실제 데이터 기반으로만 한 장 HTML 생성"""
-
     def render_tier_section(title_ko: str, bosses: list):
         if not bosses:
             return ""
