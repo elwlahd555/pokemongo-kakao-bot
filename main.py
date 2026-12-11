@@ -310,13 +310,13 @@ def refresh_kakao_token():
 
 
 def upload_and_send_kakao(access_token: str, image_paths: list):
-    """분할 생성된 이미지를 카카오톡 서버에 업로드 후 1장씩 순차 발송 (잘림 방지)"""
+    """분할 생성된 이미지를 카카오 메시지 이미지 업로드 API로 올린 뒤 1장씩 순차 발송"""
     headers = {"Authorization": f"Bearer {access_token}"}
 
     for idx, img_path in enumerate(image_paths, start=1):
         with open(img_path, "rb") as f:
             resp = requests.post(
-                "https://kapi.kakao.com/v2/api/talk/memo/default/upload",
+                "https://kapi.kakao.com/v2/api/talk/message/image/upload",
                 headers=headers,
                 files={"file": f},
                 timeout=20,
