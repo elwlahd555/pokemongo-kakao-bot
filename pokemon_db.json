@@ -1,83 +1,114 @@
 {
   "Latias": {
-    "ko": "라티아스", "dex": 380, "shiny": true,
-    "cp20": 2006, "cp25": 2507,
+    "ko": "라티아스", "dex": 380, "shiny": true, "cp20": 2006, "cp25": 2507,
     "counters": [
-      {"ko": "메가레쿠쟈", "dex": 384, "mega": true},
-      {"ko": "메가팬텀", "dex": 94, "mega": true},
-      {"ko": "네크로즈마(새벽)", "dex": 800, "form": "dawn"}
+      {"ko": "메가레쿠쟈", "dex": 384},
+      {"ko": "메가팬텀", "dex": 94},
+      {"ko": "네크로즈마", "dex": 800}
     ]
   },
   "Latios": {
-    "ko": "라티오스", "dex": 381, "shiny": true,
-    "cp20": 2178, "cp25": 2723,
+    "ko": "라티오스", "dex": 381, "shiny": true, "cp20": 2178, "cp25": 2723,
     "counters": [
-      {"ko": "메가레쿠쟈", "dex": 384, "mega": true},
-      {"ko": "메가한카리아스", "dex": 445, "mega": true},
-      {"ko": "네크로즈마(새벽)", "dex": 800, "form": "dawn"}
+      {"ko": "메가레쿠쟈", "dex": 384},
+      {"ko": "메가한카리아스", "dex": 445},
+      {"ko": "네크로즈마", "dex": 800}
     ]
   },
   "Heatran": {
-    "ko": "히드런", "dex": 485, "shiny": true,
-    "cp20": 2145, "cp25": 2681,
+    "ko": "히드런", "dex": 485, "shiny": true, "cp20": 2145, "cp25": 2681,
     "counters": [
-      {"ko": "원시그란돈", "dex": 383, "primal": true},
-      {"ko": "메가한카리아스", "dex": 445, "mega": true},
+      {"ko": "원시그란돈", "dex": 383},
+      {"ko": "메가한카리아스", "dex": 445},
       {"ko": "몰드류", "dex": 530}
     ]
   },
   "Cobalion": {
-    "ko": "코바르온", "dex": 638, "shiny": true,
-    "cp20": 1727, "cp25": 2159,
+    "ko": "코바르온", "dex": 638, "shiny": true, "cp20": 1727, "cp25": 2159,
     "counters": [
-      {"ko": "메가루카리오", "dex": 448, "mega": true},
-      {"ko": "원시그란돈", "dex": 383, "primal": true},
-      {"ko": "메가번치코", "dex": 257, "mega": true}
+      {"ko": "메가루카리오", "dex": 448},
+      {"ko": "원시그란돈", "dex": 383},
+      {"ko": "메가번치코", "dex": 257}
     ]
   },
   "Terrakion": {
-    "ko": "테라키온", "dex": 639, "shiny": true,
-    "cp20": 2113, "cp25": 2641,
+    "ko": "테라키온", "dex": 639, "shiny": true, "cp20": 2113, "cp25": 2641,
     "counters": [
-      {"ko": "메가루카리오", "dex": 448, "mega": true},
-      {"ko": "원시그란돈", "dex": 383, "primal": true},
-      {"ko": "메가대짱이", "dex": 260, "mega": true}
+      {"ko": "메가루카리오", "dex": 448},
+      {"ko": "원시그란돈", "dex": 383},
+      {"ko": "메가대짱이", "dex": 260}
     ]
   },
   "Virizion": {
-    "ko": "비리디온", "dex": 640, "shiny": true,
-    "cp20": 1727, "cp25": 2159,
+    "ko": "비리디온", "dex": 640, "shiny": true, "cp20": 1727, "cp25": 2159,
     "counters": [
-      {"ko": "메가레쿠쟈", "dex": 384, "mega": true},
+      {"ko": "메가레쿠쟈", "dex": 384},
       {"ko": "이벨타르", "dex": 717},
       {"ko": "파이어", "dex": 146}
     ]
   },
   "Regieleki": {
-    "ko": "레지에레키", "dex": 894, "shiny": true,
-    "cp20": 1602, "cp25": 2002,
+    "ko": "레지에레키", "dex": 894, "shiny": true, "cp20": 1602, "cp25": 2002,
     "counters": [
-      {"ko": "원시그란돈", "dex": 383, "primal": true},
-      {"ko": "메가한카리아스", "dex": 445, "mega": true},
+      {"ko": "원시그란돈", "dex": 383},
+      {"ko": "메가한카리아스", "dex": 445},
       {"ko": "몰드류", "dex": 530}
     ]
   },
   "Regidrago": {
-    "ko": "레지드라고", "dex": 895, "shiny": true,
-    "cp20": 1699, "cp25": 2124,
+    "ko": "레지드라고", "dex": 895, "shiny": true, "cp20": 1699, "cp25": 2124,
     "counters": [
-      {"ko": "메가레쿠쟈", "dex": 384, "mega": true},
-      {"ko": "메가한카리아스", "dex": 445, "mega": true},
-      {"ko": "디아루가(오리진)", "dex": 483}
+      {"ko": "메가레쿠쟈", "dex": 384},
+      {"ko": "메가한카리아스", "dex": 445},
+      {"ko": "디아루가", "dex": 483}
     ]
   },
   "Mega Gengar": {
-    "ko": "메가팬텀", "dex": 94, "shiny": true, "is_mega": true,
-    "cp20": 1644, "cp25": 2055,
+    "ko": "메가팬텀", "dex": 94, "shiny": true, "is_mega": true, "cp20": 1644, "cp25": 2055,
     "counters": [
       {"ko": "뮤츠", "dex": 150},
-      {"ko": "원시그란돈", "dex": 383, "primal": true},
-      {"ko": "네크로즈마(새벽)", "dex": 800, "form": "dawn"}
+      {"ko": "원시그란돈", "dex": 383},
+      {"ko": "네크로즈마", "dex": 800}
+    ]
+  },
+  "Rillaboom": {
+    "ko": "고릴타", "dex": 812, "shiny": true, "cp20": 1756, "cp25": 2195,
+    "counters": [
+      {"ko": "메가레쿠쟈", "dex": 384},
+      {"ko": "레스람", "dex": 643},
+      {"ko": "파이어", "dex": 146}
+    ]
+  },
+  "Garchomp": {
+    "ko": "한카리아스", "dex": 445, "shiny": true, "cp20": 1766, "cp25": 2208,
+    "counters": [
+      {"ko": "원시가이오가", "dex": 382},
+      {"ko": "마기라스", "dex": 248},
+      {"ko": "메가레쿠쟈", "dex": 384}
+    ]
+  },
+  "Alolan Raichu": {
+    "ko": "알로라 라이츄", "dex": 26, "shiny": true, "cp20": 1245, "cp25": 1556,
+    "counters": [
+      {"ko": "메가한카리아스", "dex": 445},
+      {"ko": "메가팬텀", "dex": 94},
+      {"ko": "마기라스", "dex": 248}
+    ]
+  },
+  "Litten": {
+    "ko": "냐오불", "dex": 725, "shiny": true, "cp20": 625, "cp25": 781,
+    "counters": [
+      {"ko": "원시가이오가", "dex": 382},
+      {"ko": "메가한카리아스", "dex": 445},
+      {"ko": "가이오가", "dex": 382}
+    ]
+  },
+  "Deino": {
+    "ko": "모노두", "dex": 633, "shiny": true, "cp20": 606, "cp25": 758,
+    "counters": [
+      {"ko": "메가루카리오", "dex": 448},
+      {"ko": "토게키스", "dex": 468},
+      {"ko": "메가디안시", "dex": 719}
     ]
   }
 }
