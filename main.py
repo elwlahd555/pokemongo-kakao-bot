@@ -309,11 +309,27 @@ def refresh_kakao_token():
     return res["access_token"]
 
 
+def get_zoom_viewer_url(img_filename: str) -> str:
+    """확대 보기 뷰어 URL 생성 (캐시 방지용 타임스탬프 포함)"""
+    cache_buster = NOW.strftime("%Y%m%d%H%M%S")
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    if "/" in repo:
+        owner, name = repo.split("/", 1)
+        return f"https://{owner}.github.io/{name}/?img={img_filename}&v={cache_buster}"
+    return "https://leekduck.com/events/"
+
+
 def upload_and_send_kakao(access_token: str, image_paths: list):
-    """분할 생성된 이미지를 카카오 메시지 이미지 업로드 API로 올린 뒤 1장씩 순차 발송"""
+    """분할 생성된 이미지를 카카오에 업로드 후 1장씩 순차 발송 (클릭 시 확대 뷰어 연결)"""
     headers = {"Authorization": f"Bearer {access_token}"}
 
+    if not image_paths:
+        raise RuntimeError("발송할 이미지 파일 목록이 비어 있습니다.")
+
     for idx, img_path in enumerate(image_paths, start=1):
+        if not os.path.exists(img_path):
+            raise RuntimeError(f"이미지 파일이 존재하지 않습니다: {img_path}")
+
         with open(img_path, "rb") as f:
             resp = requests.post(
                 "https://kapi.kakao.com/v2/api/talk/message/image/upload",
@@ -323,36 +339,44 @@ def upload_and_send_kakao(access_token: str, image_paths: list):
             )
 
         if resp.status_code != 200:
-            raise RuntimeError(f"카카오 이미지 업로드 HTTP 오류 ({idx}페이지): {resp.status_code} - {resp.text}")
+            raise RuntimeError(
+                f"카카오 이미지 업로드 HTTP 오류 ({idx}페이지): {resp.status_code} - {resp.text}"
+            )
 
         upload_res = resp.json()
-        if "infos" not in upload_res or "original" not in upload_res["infos"]:
-            raise RuntimeError(f"카카오 이미지 업로드 응답 형식 이상 ({idx}페이지): {upload_res}")
+        print(f"[DEBUG] {idx}페이지 업로드 응답:", upload_res)
 
-        orig = upload_res["infos"]["original"]
-        image_url = orig["url"]
-        width = orig.get("width", 1080)
-        height = orig.get("height", 1200)
+        infos = upload_res.get("infos") or {}
+        orig = infos.get("original") or {}
+        image_url = orig.get("url")
+
+        if not image_url:
+            raise RuntimeError(f"카카오 이미지 업로드 URL 누락 ({idx}페이지): {upload_res}")
+
+        width = int(orig.get("width") or 1080)
+        height = int(orig.get("height") or 1200)
+
+        zoom_url = get_zoom_viewer_url(os.path.basename(img_path))
 
         template = {
             "object_type": "feed",
             "content": {
                 "title": f"📅 {HEADER_DATE} 포켓몬 GO 일정 ({idx}/{len(image_paths)})",
-                "description": "오늘의 레이드 보스, 100% CP, 추천 카운터 및 이벤트 보너스 안내",
+                "description": "눌러서 확대 보기 · 오늘의 레이드, 맥스배틀, 이벤트 보너스 안내",
                 "image_url": image_url,
                 "image_width": width,
                 "image_height": height,
                 "link": {
-                    "web_url": "https://leekduck.com/events/",
-                    "mobile_web_url": "https://leekduck.com/events/",
+                    "web_url": zoom_url,
+                    "mobile_web_url": zoom_url,
                 },
             },
             "buttons": [
                 {
-                    "title": "상세 일정 보기",
+                    "title": "🔍 이미지 확대 보기",
                     "link": {
-                        "web_url": "https://leekduck.com/events/",
-                        "mobile_web_url": "https://leekduck.com/events/",
+                        "web_url": zoom_url,
+                        "mobile_web_url": zoom_url,
                     },
                 }
             ],
@@ -364,11 +388,18 @@ def upload_and_send_kakao(access_token: str, image_paths: list):
             data={"template_object": json.dumps(template, ensure_ascii=False)},
             timeout=15,
         )
-        send_res = send_resp.json()
 
+        if send_resp.status_code != 200:
+            raise RuntimeError(
+                f"카카오톡 발송 HTTP 오류 ({idx}페이지): {send_resp.status_code} - {send_resp.text}"
+            )
+
+        send_res = send_resp.json()
         if send_res.get("result_code") != 0:
             raise RuntimeError(f"카카오톡 메시지 발송 실패 ({idx}페이지): {send_res}")
-        print(f"[완료] {idx}/{len(image_paths)} 페이지 발송 성공")
+
+        print(f"[완료] {idx}/{len(image_paths)} 페이지 발송 성공 -> {zoom_url}")
+
 
 def find_pokemon_info(name: str, raw_raid: dict):
     if name in POKEMON_DB:
@@ -387,12 +418,6 @@ def find_pokemon_info(name: str, raw_raid: dict):
         "counters": [],
     }
 
-def get_zoom_viewer_url(img_filename: str) -> str:
-    repo = os.environ.get("GITHUB_REPOSITORY", "")
-    if "/" in repo:
-        owner, name = repo.split("/", 1)
-        return f"https://{owner}.github.io/{name}/?img={img_filename}"
-    return "https://leekduck.com/events/"
 
 if __name__ == "__main__":
     raids, max_battles, active_events = fetch_today_schedule()
