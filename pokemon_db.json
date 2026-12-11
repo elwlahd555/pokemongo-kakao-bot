@@ -72,7 +72,7 @@
     ]
   },
   "Rillaboom": {
-    "ko": "고릴타", "dex": 812, "shiny": true, "cp20": 1756, "cp25": 2195,
+    "ko": "고릴타", "dex": 812, "shiny": true, "cp20": 1899, "cp25": 2374,
     "counters": [
       {"ko": "메가레쿠쟈", "dex": 384},
       {"ko": "레스람", "dex": 643},
@@ -80,7 +80,7 @@
     ]
   },
   "Garchomp": {
-    "ko": "한카리아스", "dex": 445, "shiny": true, "cp20": 1766, "cp25": 2208,
+    "ko": "한카리아스", "dex": 445, "shiny": true, "cp20": 2264, "cp25": 2830,
     "counters": [
       {"ko": "원시가이오가", "dex": 382},
       {"ko": "마기라스", "dex": 248},
@@ -88,19 +88,35 @@
     ]
   },
   "Alolan Raichu": {
-    "ko": "알로라 라이츄", "dex": 26, "shiny": true, "cp20": 1245, "cp25": 1556,
+    "ko": "알로라 라이츄", "dex": 26, "shiny": true, "cp20": 1247, "cp25": 1558,
     "counters": [
       {"ko": "메가한카리아스", "dex": 445},
       {"ko": "메가팬텀", "dex": 94},
       {"ko": "마기라스", "dex": 248}
     ]
   },
+  "Bagon": {
+    "ko": "아공이", "dex": 371, "shiny": true, "cp20": 660, "cp25": 826,
+    "counters": [
+      {"ko": "메가디안시", "dex": 719},
+      {"ko": "토게키스", "dex": 468},
+      {"ko": "메가레쿠쟈", "dex": 384}
+    ]
+  },
   "Litten": {
-    "ko": "냐오불", "dex": 725, "shiny": true, "cp20": 625, "cp25": 781,
+    "ko": "냐오불", "dex": 725, "shiny": true, "cp20": 591, "cp25": 739,
     "counters": [
       {"ko": "원시가이오가", "dex": 382},
       {"ko": "메가한카리아스", "dex": 445},
       {"ko": "가이오가", "dex": 382}
+    ]
+  },
+  "Frigibax": {
+    "ko": "미끄네", "dex": 996, "shiny": true, "cp20": 712, "cp25": 891,
+    "counters": [
+      {"ko": "메가루카리오", "dex": 448},
+      {"ko": "메가번치코", "dex": 257},
+      {"ko": "메가메타그로스", "dex": 376}
     ]
   },
   "Shadow Dialga": {
@@ -111,22 +127,8 @@
       {"ko": "메가한카리아스", "dex": 445}
     ]
   },
-  "Starly": {
-    "ko": "찌르꼬", "dex": 396, "shiny": true, "cp20": 480, "cp25": 600,
-    "counters": []
-  },
-  "Bergmite": {
-    "ko": "퓨리베네", "dex": 712, "shiny": true, "cp20": 720, "cp25": 900,
-    "counters": []
-  },
   "Deino": {
     "ko": "모노두", "dex": 633, "shiny": true, "cp20": 606, "cp25": 758,
-    "counters": [
-      {"ko": "메가루카리오", "dex": 448},
-      {"ko": "토게키스", "dex": 468},
-      {"ko": "메가디안시", "dex": 719}
-    ]
+    "counters": []
   }
 }
-
-
