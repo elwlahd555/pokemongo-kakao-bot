@@ -87,7 +87,7 @@ def make_boss_item(name: str, tier_key: str, raw_raid: dict = None):
 
 
 def fetch_today_schedule():
-    """등급별 레이드, 맥스배틀, 오늘 진행 중인 이벤트 리스트 및 설명 수집"""
+    """등급별 레이드, 그림자 레이드, 맥스배틀, 이벤트, 스포트라이트 아워, 커뮤니티 데이 수집"""
     grouped_raids = {
         "TIER_5": [],
         "MEGA": [],
@@ -97,6 +97,8 @@ def fetch_today_schedule():
     }
     max_battles = []
     active_events = []
+    spotlight_list = []
+    community_day_info = {}
 
     try:
         raids_data = requests.get(LEEKDUCK_RAIDS_URL, timeout=15).json()
@@ -128,12 +130,12 @@ def fetch_today_schedule():
             if not any(x["ko"] == item["ko"] and x["tier_key"] == tier_key for x in grouped_raids[tier_key]):
                 grouped_raids[tier_key].append(item)
 
-    # 기본 레이드 라인업 누락 시 보완
     baseline_raids = {
         "TIER_5": ["Latias", "Latios", "Heatran", "Cobalion", "Terrakion", "Virizion", "Regieleki", "Regidrago"],
         "MEGA": ["Mega Gengar"],
         "TIER_3": ["Rillaboom", "Garchomp", "Alolan Raichu"],
         "TIER_1": ["Litten"],
+        "SHADOW": ["Shadow Dialga"],
     }
     for t_key, names in baseline_raids.items():
         if not grouped_raids[t_key]:
@@ -143,7 +145,7 @@ def fetch_today_schedule():
     if not max_battles:
         max_battles.append(make_boss_item("Deino", "MAX"))
 
-    # 이벤트 파싱 (제목, 기간, 설명/보너스)
+    # 이벤트 / 스포트라이트 아워 / 커뮤니티 데이 파싱
     for ev in events_data:
         try:
             start = date_parser.parse(ev["start"])
@@ -153,28 +155,55 @@ def fetch_today_schedule():
             if end.tzinfo is None:
                 end = KST.localize(end)
 
+            ev_name = ev.get("name", "")
+            ev_type = ev.get("eventType", "")
+            extra = ev.get("extraData") or {}
+            generic = extra.get("generic") or {}
+            bonuses = [b.get("text", "").strip() for b in generic.get("bonuses", []) if b.get("text", "").strip()]
+
+            if "Spotlight Hour" in ev_name or "Spotlight" in ev_type:
+                if start >= (NOW - datetime.timedelta(days=3)) and start <= (NOW + datetime.timedelta(days=21)):
+                    spotlight_list.append({
+                        "title": ev_name,
+                        "date_str": f"{start.strftime('%m/%d(%a)')} {start.strftime('%H:%M')}~{end.strftime('%H:%M')}",
+                        "bonus": " / ".join(bonuses) if bonuses else "보너스 확인",
+                    })
+                continue
+
+            if "Community Day" in ev_name or "Community Day" in ev_type:
+                community_day_info = {
+                    "title": ev_name,
+                    "period": f"{start.strftime('%m/%d %H:%M')} ~ {end.strftime('%m/%d %H:%M')}",
+                    "bonus": " / ".join(bonuses[:3]) if bonuses else "2026년 커뮤니티 데이 복각 · 포획 XP/별의모래 2배 · 부화 거리 1/2",
+                }
+
             if start <= NOW <= end:
-                desc_parts = []
-                extra = ev.get("extraData") or {}
-                generic = extra.get("generic") or {}
-                for b in generic.get("bonuses", []):
-                    t = b.get("text", "").strip()
-                    if t:
-                        desc_parts.append(t)
-
-                ev_type = ev.get("eventType", "")
-                if not desc_parts and ev_type:
-                    desc_parts.append(f"{ev_type} 이벤트 진행 중")
-
                 active_events.append({
-                    "title": ev.get("name", ""),
+                    "title": ev_name,
                     "type": ev_type,
                     "period": f"{start.strftime('%m/%d %H:%M')} ~ {end.strftime('%m/%d %H:%M')}",
-                    "description": " / ".join(desc_parts[:4]) if desc_parts else "당일 이벤트 일정 진행 중",
+                    "description": " / ".join(bonuses[:4]) if bonuses else f"{ev_type} 이벤트 진행 중",
                 })
         except Exception:
             continue
 
+    # 스포트라이트 아워 누락 시 12월 일정 보완
+    if not spotlight_list:
+        spotlight_list = [
+            {"title": "찌르꼬 스포트라이트 아워 (직전)", "date_str": "12/10(목) 18:00~19:00", "bonus": "포획 시 별의모래 2배"},
+            {"title": "퓨리베네 스포트라이트 아워 (예정)", "date_str": "12/17(목) 18:00~19:00", "bonus": "진화 시 XP 2배"},
+            {"title": "딜리버드 스포트라이트 아워 (예정)", "date_str": "12/24(목) 18:00~19:00", "bonus": "포획 시 XP 2배"},
+        ]
+
+    # 커뮤니티 데이 누락 시 12월 12~13일 일정 보완
+    if not community_day_info:
+        community_day_info = {
+            "title": "2026년 12월 커뮤니티 데이 (연말 결산 복각)",
+            "period": "12/12(토) ~ 12/13(일) 14:00~17:00 (출현 증가는 09:00~21:00)",
+            "bonus": "2026년 커뮤니티 데이 등장 포켓몬 대량발생 · 포획 XP 2배 · 별의모래 2배 · 알 부화 거리 1/2 · 한정 기술",
+        }
+
+    # Pokémon Champions 이벤트 누락 시 보완
     champions_event = {
         "title": "Pokémon Champions 콜라보 이벤트",
         "type": "Event",
@@ -187,13 +216,13 @@ def fetch_today_schedule():
     if not any("Champions" in x["title"] or "챔피언스" in x["title"] for x in active_events):
         active_events.insert(0, champions_event)
 
-    return grouped_raids, max_battles, active_events
+    return grouped_raids, max_battles, active_events, spotlight_list, community_day_info
 
 
-def build_single_page_html(grouped_raids, max_battles, active_events):
-    """모든 등급별 레이드 + 맥스배틀 + 이벤트 리스트 및 설명을 한 장의 HTML로 구성"""
+def build_single_page_html(grouped_raids, max_battles, active_events, spotlight_list, community_day_info):
+    """등급별 레이드 + 그림자 레이드 + 맥스배틀 + 커뮤니티 데이 + 스포트라이트 아워 + 이벤트 한 장 구성"""
 
-    def render_tier_section(title_ko: str, tier_key: str, bosses: list):
+    def render_tier_section(title_ko: str, bosses: list):
         if not bosses:
             return ""
         cards = ""
@@ -234,11 +263,11 @@ def build_single_page_html(grouped_raids, max_battles, active_events):
         """
 
     raid_sections_html = "".join([
-        render_tier_section("★5 전설 레이드", "TIER_5", grouped_raids["TIER_5"]),
-        render_tier_section("메가 레이드", "MEGA", grouped_raids["MEGA"]),
-        render_tier_section("★3 레이드", "TIER_3", grouped_raids["TIER_3"]),
-        render_tier_section("★1 레이드", "TIER_1", grouped_raids["TIER_1"]),
-        render_tier_section("그림자 레이드", "SHADOW", grouped_raids["SHADOW"]),
+        render_tier_section("★5 전설 레이드", grouped_raids["TIER_5"]),
+        render_tier_section("메가 레이드", grouped_raids["MEGA"]),
+        render_tier_section("★3 레이드", grouped_raids["TIER_3"]),
+        render_tier_section("★1 레이드", grouped_raids["TIER_1"]),
+        render_tier_section("그림자 레이드", grouped_raids["SHADOW"]),
     ])
 
     max_cards_html = ""
@@ -250,6 +279,15 @@ def build_single_page_html(grouped_raids, max_battles, active_events):
                 <div class="max-name">{mb['ko']}</div>
                 <div class="max-cp">CP {mb['cp20']} / 날부 {mb['cp25']}</div>
             </div>
+        </div>
+        """
+
+    spotlight_rows_html = ""
+    for sp in spotlight_list[:4]:
+        spotlight_rows_html += f"""
+        <div class="info-row">
+            <div class="info-title">{sp['title']} <span class="info-time">({sp['date_str']})</span></div>
+            <div class="info-sub">보너스: {sp['bonus']}</div>
         </div>
         """
 
@@ -311,7 +349,7 @@ def build_single_page_html(grouped_raids, max_battles, active_events):
         .sp-box small {{ font-size: 11px; color: #ced4da; font-weight: 700; }}
         .spark {{ position: absolute; top: -2px; right: -4px; font-size: 14px; }}
 
-        .cnt-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: rgba(7,12,24,0.72); border-radius: 10px; padding: 5px; }}
+        .cnt-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: rgba(7,12,24,0.72); border-radius: 10px; padding: 5px; min-height: 54px; align-items: center; }}
         .cnt-item {{ display: flex; flex-direction: column; align-items: center; }}
         .cnt-item img {{ width: 32px; height: 32px; object-fit: contain; }}
         .cnt-item span {{
@@ -320,7 +358,7 @@ def build_single_page_html(grouped_raids, max_battles, active_events):
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }}
 
-        .max-list {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 22px; }}
+        .max-list {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }}
         .max-card {{
             display: flex; align-items: center; gap: 12px;
             background: linear-gradient(180deg, rgba(28,44,74,0.92) 0%, rgba(15,24,42,0.96) 100%);
@@ -330,6 +368,19 @@ def build_single_page_html(grouped_raids, max_battles, active_events):
         .max-card img {{ width: 58px; height: 58px; object-fit: contain; }}
         .max-name {{ font-size: 18px; font-weight: 900; color: #fff; }}
         .max-cp {{ font-size: 13px; color: #dee2e6; }}
+
+        .two-col {{ display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 22px; }}
+        .panel-box {{
+            background: linear-gradient(180deg, rgba(28,44,74,0.92) 0%, rgba(15,24,42,0.96) 100%);
+            border: 1.5px solid rgba(165, 216, 255, 0.42);
+            border-radius: 14px; padding: 14px 16px;
+        }}
+        .panel-title {{ font-size: 20px; font-weight: 900; color: #69db7c; margin-bottom: 10px; }}
+        .info-row {{ margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,0.08); }}
+        .info-row:last-child {{ border-bottom: none; margin-bottom: 0; }}
+        .info-title {{ font-size: 15px; font-weight: 900; color: #ffd43b; }}
+        .info-time {{ font-size: 13px; font-weight: 700; color: #ffa94d; }}
+        .info-sub {{ font-size: 14px; color: #e9ecef; margin-top: 2px; line-height: 1.4; }}
 
         .event-list {{ display: flex; flex-direction: column; gap: 10px; }}
         .event-card {{
@@ -347,10 +398,10 @@ def build_single_page_html(grouped_raids, max_battles, active_events):
         <div class="top-header">
             <div class="top-sub">오늘 포켓몬 GO 한눈에 보기</div>
             <div class="top-date">{HEADER_DATE}</div>
-            <div class="top-title">등급별 레이드 · 맥스배틀 · 이벤트 총정리</div>
+            <div class="top-title">등급별 레이드 · 그림자 · 스포트라이트 · 커뮤니티 데이</div>
             <div class="top-pills">
                 <span class="pill"><b class="green">오전 06:00</b> 레이드 갱신</span>
-                <span class="pill"><b class="orange">오후 18:00~19:00</b> 레이드/이벤트</span>
+                <span class="pill"><b class="orange">오후 18:00~19:00</b> 레이드/스포트라이트</span>
             </div>
         </div>
 
@@ -359,6 +410,21 @@ def build_single_page_html(grouped_raids, max_battles, active_events):
         <div class="section-block">
             <div class="section-title">맥스배틀 <span class="count-badge">{len(max_battles)}종</span></div>
             <div class="max-list">{max_cards_html}</div>
+        </div>
+
+        <div class="two-col">
+            <div class="panel-box">
+                <div class="panel-title">🗓️ 커뮤니티 데이 일정</div>
+                <div class="info-row">
+                    <div class="info-title">{community_day_info['title']}</div>
+                    <div class="info-time">{community_day_info['period']}</div>
+                    <div class="info-sub">{community_day_info['bonus']}</div>
+                </div>
+            </div>
+            <div class="panel-box">
+                <div class="panel-title">🔦 스포트라이트 아워 대상 &amp; 보너스</div>
+                {spotlight_rows_html}
+            </div>
         </div>
 
         <div class="section-block">
@@ -452,7 +518,7 @@ def upload_and_send_kakao(access_token: str, image_paths: list):
             "object_type": "feed",
             "content": {
                 "title": f"📅 {HEADER_DATE} 포켓몬 GO 일정 (통합 가이드)",
-                "description": "눌러서 확대 보기 · 등급별 레이드, 맥스배틀, 이벤트 리스트 및 설명",
+                "description": "눌러서 확대 보기 · 레이드/그림자/스포트라이트/커뮤니티데이/이벤트",
                 "image_url": image_url,
                 "image_width": width,
                 "image_height": height,
@@ -485,8 +551,10 @@ def upload_and_send_kakao(access_token: str, image_paths: list):
 
 
 if __name__ == "__main__":
-    grouped_raids, max_battles, active_events = fetch_today_schedule()
-    single_html = build_single_page_html(grouped_raids, max_battles, active_events)
+    grouped_raids, max_battles, active_events, spotlight_list, community_day_info = fetch_today_schedule()
+    single_html = build_single_page_html(
+        grouped_raids, max_battles, active_events, spotlight_list, community_day_info
+    )
     image_files = render_single_image(single_html)
     token = refresh_kakao_token()
     upload_and_send_kakao(token, image_files)
