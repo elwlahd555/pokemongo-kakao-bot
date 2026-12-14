@@ -107,9 +107,14 @@
     }
     .caption.collapsed {
       display: -webkit-box;
-      -webkit-line-clamp: 3;
+      -webkit-line-clamp: 5;
       -webkit-box-orient: vertical;
       overflow: hidden;
+    }
+    .caption-actions {
+      display: flex;
+      align-items: center;
+      gap: 14px;
     }
     .caption-toggle {
       align-self: flex-start;
@@ -120,6 +125,10 @@
       font-weight: 700;
       cursor: pointer;
       padding: 2px 0;
+    }
+    .caption-toggle.muted {
+      color: #94a3b8;
+      font-weight: 600;
     }
     .jump-bar {
       display: flex;
@@ -218,7 +227,10 @@
       <span class="badge" id="imageCountBadge"></span>
     </div>
     <div id="captionEl" class="caption collapsed"></div>
-    <button id="captionToggle" class="caption-toggle" style="display:none;" onclick="toggleCaption()">캡션 더 보기</button>
+    <div class="caption-actions">
+      <button id="captionToggle" class="caption-toggle" style="display:none;" onclick="toggleCaption()">캡션 더 보기</button>
+      <button id="langToggle" class="caption-toggle muted" style="display:none;" onclick="toggleCaptionLang()">원문 보기</button>
+    </div>
   </div>
 
   <div id="jumpBar" class="jump-bar" style="display:none;"></div>
@@ -228,6 +240,9 @@
 <script>
   let allZoomed = false;
   let captionExpanded = false;
+  let showingOriginal = false;
+  let currentCaptionKo = "";
+  let currentCaptionOrig = "";
 
   function sanitizeId(raw) {
     return (raw || "").replace(/[^a-zA-Z0-9_-]/g, "");
@@ -240,12 +255,41 @@
     });
   }
 
+  function updateCaptionDisplay() {
+    const el = document.getElementById("captionEl");
+    const toggleBtn = document.getElementById("captionToggle");
+    const langBtn = document.getElementById("langToggle");
+    const text = showingOriginal ? currentCaptionOrig : (currentCaptionKo || currentCaptionOrig);
+
+    if (!text) {
+      el.style.display = "none";
+      toggleBtn.style.display = "none";
+      langBtn.style.display = "none";
+      return;
+    }
+
+    el.textContent = text;
+    el.style.display = "";
+    el.classList.toggle("collapsed", !captionExpanded);
+
+    const lineCount = text.split("\n").length;
+    const isLong = text.length > 220 || lineCount > 5;
+    toggleBtn.style.display = isLong ? "inline-block" : "none";
+    toggleBtn.textContent = captionExpanded ? "캡션 접기" : "캡션 더 보기";
+
+    const hasBoth = Boolean(currentCaptionKo && currentCaptionOrig && currentCaptionKo !== currentCaptionOrig);
+    langBtn.style.display = hasBoth ? "inline-block" : "none";
+    langBtn.textContent = showingOriginal ? "한글 번역 보기" : "원문 보기";
+  }
+
   function toggleCaption() {
     captionExpanded = !captionExpanded;
-    const el = document.getElementById("captionEl");
-    const btn = document.getElementById("captionToggle");
-    el.classList.toggle("collapsed", !captionExpanded);
-    btn.textContent = captionExpanded ? "캡션 접기" : "캡션 더 보기";
+    updateCaptionDisplay();
+  }
+
+  function toggleCaptionLang() {
+    showingOriginal = !showingOriginal;
+    updateCaptionDisplay();
   }
 
   function showStatus(msg) {
@@ -271,20 +315,11 @@
     document.getElementById("postTime").textContent = meta.timestamp_kst || meta.timestamp || "";
     document.getElementById("imageCountBadge").textContent = "총 " + (meta.images ? meta.images.length : 0) + "장";
 
-    const captionEl = document.getElementById("captionEl");
-    const captionToggle = document.getElementById("captionToggle");
-    const caption = (meta.caption || "").trim();
-    if (caption) {
-      captionEl.textContent = caption;
-      captionEl.style.display = "";
-      captionExpanded = false;
-      captionEl.classList.add("collapsed");
-      captionToggle.style.display = caption.length > 120 || caption.includes("\n") ? "inline-block" : "none";
-      captionToggle.textContent = "캡션 더 보기";
-    } else {
-      captionEl.style.display = "none";
-      captionToggle.style.display = "none";
-    }
+    currentCaptionKo = (meta.caption_ko || "").trim();
+    currentCaptionOrig = (meta.caption || "").trim();
+    captionExpanded = false;
+    showingOriginal = false;
+    updateCaptionDisplay();
     document.getElementById("metaCard").style.display = "flex";
 
     const gallery = document.getElementById("gallery");
