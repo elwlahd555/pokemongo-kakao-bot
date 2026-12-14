@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
+  <title>@g47ix 고화질 갤러리</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0b1324;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Noto Sans KR", "Segoe UI", sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 12px 12px 48px;
+      gap: 14px;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+      position: sticky;
+      top: 8px;
+      z-index: 20;
+      background: rgba(15, 23, 42, 0.94);
+      backdrop-filter: blur(10px);
+      padding: 8px 12px;
+      border-radius: 18px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      max-width: 1080px;
+      width: 100%;
+    }
+    .brand {
+      font-weight: 800;
+      font-size: 14px;
+      color: #ffd43b;
+      margin-right: 4px;
+    }
+    .btn, a.btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      background: #2563eb;
+      color: #fff;
+      text-decoration: none;
+      border: none;
+      border-radius: 999px;
+      padding: 6px 13px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn.secondary, a.btn.secondary {
+      background: #334155;
+    }
+    .btn.insta, a.btn.insta {
+      background: linear-gradient(135deg, #f58529, #dd2a7b 55%, #8134af);
+    }
+    select#postPicker {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 13px;
+      max-width: 240px;
+    }
+    .meta-card {
+      width: 100%;
+      max-width: 960px;
+      background: rgba(20, 32, 56, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .meta-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: #94a3b8;
+    }
+    .badge {
+      background: #1e3a8a;
+      color: #dbeafe;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 12px;
+    }
+    .caption {
+      font-size: 14px;
+      line-height: 1.55;
+      color: #e2e8f0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .caption.collapsed {
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .caption-toggle {
+      align-self: flex-start;
+      background: none;
+      border: none;
+      color: #60a5fa;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 2px 0;
+    }
+    .jump-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      width: 100%;
+      max-width: 960px;
+      justify-content: center;
+    }
+    .jump-pill {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      border-radius: 999px;
+      padding: 4px 11px;
+      font-size: 12px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .gallery {
+      width: 100%;
+      max-width: 1080px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .slide-card {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 14px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .slide-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      color: #cbd5e1;
+      padding: 0 4px;
+    }
+    .slide-head a {
+      color: #93c5fd;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 12px;
+    }
+    .img-stage {
+      width: 100%;
+      overflow: auto;
+      display: flex;
+      justify-content: center;
+      border-radius: 10px;
+      background: #060a13;
+    }
+    .img-stage img {
+      width: 100%;
+      max-width: 960px;
+      height: auto;
+      display: block;
+      border-radius: 10px;
+      cursor: zoom-in;
+      transition: width 0.2s ease;
+    }
+    .img-stage img.zoomed {
+      width: 170%;
+      max-width: none;
+      cursor: zoom-out;
+    }
+    .status-box {
+      width: 100%;
+      max-width: 640px;
+      text-align: center;
+      padding: 40px 20px;
+      background: rgba(20, 32, 56, 0.8);
+      border-radius: 16px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #cbd5e1;
+      line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span class="brand" id="brandLabel">@g47ix</span>
+    <button class="btn" id="zoomAllBtn" onclick="toggleZoomAll()">🔍 전체 확대/축소</button>
+    <a class="btn insta" id="instaLink" href="https://www.instagram.com/g47ix/" target="_blank" rel="noopener noreferrer">📷 인스타 원본</a>
+    <select id="postPicker" aria-label="최근 게시물 선택" style="display:none;"></select>
+  </div>
+
+  <div id="metaCard" class="meta-card" style="display:none;">
+    <div class="meta-top">
+      <span id="postTime"></span>
+      <span class="badge" id="imageCountBadge"></span>
+    </div>
+    <div id="captionEl" class="caption collapsed"></div>
+    <button id="captionToggle" class="caption-toggle" style="display:none;" onclick="toggleCaption()">캡션 더 보기</button>
+  </div>
+
+  <div id="jumpBar" class="jump-bar" style="display:none;"></div>
+  <main id="gallery" class="gallery"></main>
+  <div id="statusBox" class="status-box">게시물 이미지를 불러오는 중입니다…</div>
+
+<script>
+  let allZoomed = false;
+  let captionExpanded = false;
+
+  function sanitizeId(raw) {
+    return (raw || "").replace(/[^a-zA-Z0-9_-]/g, "");
+  }
+
+  function toggleZoomAll() {
+    allZoomed = !allZoomed;
+    document.querySelectorAll(".img-stage img").forEach((img) => {
+      img.classList.toggle("zoomed", allZoomed);
+    });
+  }
+
+  function toggleCaption() {
+    captionExpanded = !captionExpanded;
+    const el = document.getElementById("captionEl");
+    const btn = document.getElementById("captionToggle");
+    el.classList.toggle("collapsed", !captionExpanded);
+    btn.textContent = captionExpanded ? "캡션 접기" : "캡션 더 보기";
+  }
+
+  function showStatus(msg) {
+    const box = document.getElementById("statusBox");
+    box.style.display = "block";
+    box.textContent = msg;
+  }
+
+  async function loadJson(path) {
+    const res = await fetch(path, { cache: "no-cache" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return res.json();
+  }
+
+  function renderPost(meta, ver) {
+    document.getElementById("statusBox").style.display = "none";
+    document.getElementById("brandLabel").textContent = "@" + (meta.username || "g47ix");
+    document.title = "@" + (meta.username || "g47ix") + " 게시물 (" + meta.image_count + "장)";
+
+    const instaLink = document.getElementById("instaLink");
+    instaLink.href = meta.url || "https://www.instagram.com/g47ix/";
+
+    document.getElementById("postTime").textContent = meta.timestamp_kst || meta.timestamp || "";
+    document.getElementById("imageCountBadge").textContent = "총 " + (meta.images ? meta.images.length : 0) + "장";
+
+    const captionEl = document.getElementById("captionEl");
+    const captionToggle = document.getElementById("captionToggle");
+    const caption = (meta.caption || "").trim();
+    if (caption) {
+      captionEl.textContent = caption;
+      captionEl.style.display = "";
+      captionExpanded = false;
+      captionEl.classList.add("collapsed");
+      captionToggle.style.display = caption.length > 120 || caption.includes("\n") ? "inline-block" : "none";
+      captionToggle.textContent = "캡션 더 보기";
+    } else {
+      captionEl.style.display = "none";
+      captionToggle.style.display = "none";
+    }
+    document.getElementById("metaCard").style.display = "flex";
+
+    const gallery = document.getElementById("gallery");
+    const jumpBar = document.getElementById("jumpBar");
+    gallery.innerHTML = "";
+    jumpBar.innerHTML = "";
+
+    const images = meta.images || [];
+    if (images.length > 1) {
+      jumpBar.style.display = "flex";
+      images.forEach((_, idx) => {
+        const pill = document.createElement("a");
+        pill.className = "jump-pill";
+        pill.href = "#slide-" + (idx + 1);
+        pill.textContent = (idx + 1) + "번 사진";
+        jumpBar.appendChild(pill);
+      });
+    } else {
+      jumpBar.style.display = "none";
+    }
+
+    images.forEach((imgInfo, idx) => {
+      const num = idx + 1;
+      const src = "./posts/" + encodeURIComponent(meta.post_id) + "/" + encodeURIComponent(imgInfo.file) + "?v=" + encodeURIComponent(ver);
+
+      const card = document.createElement("section");
+      card.className = "slide-card";
+      card.id = "slide-" + num;
+
+      const head = document.createElement("div");
+      head.className = "slide-head";
+
+      const label = document.createElement("span");
+      label.textContent = num + " / " + images.length + (imgInfo.width && imgInfo.height ? " (" + imgInfo.width + "×" + imgInfo.height + ")" : "");
+
+      const openOrig = document.createElement("a");
+      openOrig.href = src;
+      openOrig.target = "_blank";
+      openOrig.rel = "noopener noreferrer";
+      openOrig.textContent = "원본 파일 열기 ↗";
+
+      head.appendChild(label);
+      head.appendChild(openOrig);
+
+      const stage = document.createElement("div");
+      stage.className = "img-stage";
+
+      const img = document.createElement("img");
+      img.src = src;
+      img.alt = "@" + (meta.username || "g47ix") + " 사진 " + num;
+      img.loading = idx === 0 ? "eager" : "lazy";
+      img.onclick = () => img.classList.toggle("zoomed");
+
+      stage.appendChild(img);
+      card.appendChild(head);
+      card.appendChild(stage);
+      gallery.appendChild(card);
+    });
+  }
+
+  async function init() {
+    const params = new URLSearchParams(location.search);
+    const ver = params.get("v") || String(Date.now());
+    let targetId = sanitizeId(params.get("post"));
+
+    let manifest = [];
+    try {
+      manifest = await loadJson("./manifest.json?v=" + encodeURIComponent(ver));
+      if (!Array.isArray(manifest)) manifest = [];
+    } catch (_) {
+      manifest = [];
+    }
+
+    const picker = document.getElementById("postPicker");
+    if (manifest.length > 0) {
+      picker.innerHTML = "";
+      manifest.forEach((item) => {
+        const opt = document.createElement("option");
+        opt.value = item.post_id;
+        const preview = (item.caption_preview || item.post_id).slice(0, 26);
+        opt.textContent = (item.timestamp_kst || "").slice(0, 10) + " · " + item.image_count + "장 · " + preview;
+        picker.appendChild(opt);
+      });
+      picker.style.display = "inline-block";
+      picker.onchange = () => {
+        const nextUrl = new URL(location.href);
+        nextUrl.searchParams.set("post", picker.value);
+        location.href = nextUrl.toString();
+      };
+    }
+
+    if (!targetId && manifest.length > 0) {
+      targetId = sanitizeId(manifest[0].post_id);
+    }
+
+    if (!targetId) {
+      showStatus("아직 저장된 @g47ix 게시물이 없습니다. GitHub Actions가 실행되면 자동으로 표시됩니다.");
+      return;
+    }
+
+    if (picker.style.display !== "none") {
+      picker.value = targetId;
+    }
+
+    try {
+      const meta = await loadJson("./posts/" + encodeURIComponent(targetId) + "/meta.json?v=" + encodeURIComponent(ver));
+      renderPost(meta, ver);
+    } catch (err) {
+      showStatus("게시물 데이터를 불러오지 못했습니다. GitHub Pages 배포가 진행 중이라면 잠시 후 새로고침해 주세요.");
+    }
+  }
+
+  init();
+</script>
+</body>
+</html>

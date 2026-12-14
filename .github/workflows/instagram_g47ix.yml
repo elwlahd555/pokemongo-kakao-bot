@@ -1,0 +1,85 @@
+name: Instagram @g47ix Kakao Notifier
+
+on:
+  schedule:
+    - cron: '15 */6 * * *' # 하루 4회 (한국시간 03:15, 09:15, 15:15, 21:15)
+  workflow_dispatch:
+    inputs:
+      force_send_latest:
+        description: '최신 게시물 1건 강제 재발송 (테스트용)'
+        required: false
+        default: 'false'
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: instagram-g47ix
+  cancel-in-progress: false
+
+jobs:
+  check-and-notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install lightweight dependencies
+        run: pip install requests Pillow pytz
+
+      - name: Fetch new Instagram posts via Apify
+        env:
+          APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN }}
+          INSTAGRAM_USERNAME: g47ix
+          INSTAGRAM_RESULTS_LIMIT: '6'
+          INITIAL_SEND_COUNT: '1'
+          FORCE_SEND_LATEST: ${{ inputs.force_send_latest || 'false' }}
+        run: python instagram_notifier.py --mode fetch
+
+      - name: Commit and push gallery images for GitHub Pages
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add docs/instagram/
+          if [ -f instagram_state.json ]; then
+            git add instagram_state.json
+          fi
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: save @g47ix instagram gallery images"
+            git pull --rebase --autostash
+            git push
+          fi
+
+      - name: Send KakaoTalk notification
+        env:
+          INSTAGRAM_USERNAME: g47ix
+          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
+          KAKAO_REFRESH_TOKEN: ${{ secrets.KAKAO_REFRESH_TOKEN }}
+          KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ -f .instagram_pending.json ]; then
+            sleep 10
+            python instagram_notifier.py --mode notify
+          else
+            echo "No pending posts to send."
+          fi
+
+      - name: Commit and push updated state
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          if [ -f instagram_state.json ]; then
+            git add instagram_state.json
+          fi
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update @g47ix seen state"
+            git pull --rebase --autostash
+            git push
+          fi
