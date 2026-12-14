@@ -17,16 +17,76 @@ KST = pytz.timezone("Asia/Seoul")
 APIFY_ACTOR_URL = (
     "https://api.apify.com/v2/acts/apify~instagram-post-scraper/run-sync-get-dataset-items"
 )
+POKEAPI_GRAPHQL_URL = "https://graphql.pokeapi.co/v1beta2"
+GOOGLE_TRANSLATE_URL = "https://translate.googleapis.com/translate_a/single"
 
 STATE_FILE = Path("instagram_state.json")
 PENDING_FILE = Path(".instagram_pending.json")
 GALLERY_ROOT = Path("docs/instagram")
 POSTS_DIR = GALLERY_ROOT / "posts"
 MANIFEST_FILE = GALLERY_ROOT / "manifest.json"
+POKEMON_DB_FILE = Path("pokemon_db.json")
 
 MAX_STORED_POSTS = 60
 MAX_SEEN_IDS = 500
 MAX_KAKAO_IMAGE_BYTES = 4_500_000
+
+_POKEMON_EN_KO_CACHE: dict[str, str] | None = None
+
+POGO_GLOSSARY_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\bGO\s?Weekly\b", re.IGNORECASE), "GO 위클리"),
+    (re.compile(r"\bCommunity Day Classic\b", re.IGNORECASE), "커뮤니티 데이(복각)"),
+    (re.compile(r"\bCommunity Day\b", re.IGNORECASE), "커뮤니티 데이"),
+    (re.compile(r"\bSpotlight Hour\b", re.IGNORECASE), "스포트라이트 아워"),
+    (re.compile(r"\bRaid Hour\b", re.IGNORECASE), "레이드 아워"),
+    (re.compile(r"\bRaid Day\b", re.IGNORECASE), "레이드 데이"),
+    (re.compile(r"\bResearch Day\b", re.IGNORECASE), "리서치 데이"),
+    (re.compile(r"\bHatch Day\b", re.IGNORECASE), "부화 데이"),
+    (re.compile(r"\bMax Battles?\b", re.IGNORECASE), "맥스배틀"),
+    (re.compile(r"\bMax Monday\b", re.IGNORECASE), "맥스 먼데이"),
+    (re.compile(r"\bGO Battle League\b", re.IGNORECASE), "GO 배틀리그"),
+    (re.compile(r"\bGO Wild Area\b", re.IGNORECASE), "GO 와일드 에리어"),
+    (re.compile(r"\bGO Fest\b", re.IGNORECASE), "GO 페스트"),
+    (re.compile(r"\bGO Tour\b", re.IGNORECASE), "GO 투어"),
+    (re.compile(r"\bMasterwork Research\b", re.IGNORECASE), "마스터워크 리서치"),
+    (re.compile(r"\bSpecial Research\b", re.IGNORECASE), "스페셜 리서치"),
+    (re.compile(r"\bTimed Research\b", re.IGNORECASE), "시간제한 리서치"),
+    (re.compile(r"\bField Research\b", re.IGNORECASE), "필드 리서치"),
+    (re.compile(r"\bCollection Challenges?\b", re.IGNORECASE), "컬렉션 챌린지"),
+    (re.compile(r"\bPok[eé]Stop Showcases?\b", re.IGNORECASE), "포켓스톱 쇼케이스"),
+    (re.compile(r"\bPok[eé]Stops?\b", re.IGNORECASE), "포켓스톱"),
+    (re.compile(r"\bShowcases?\b", re.IGNORECASE), "쇼케이스"),
+    (re.compile(r"\bClone Pok[eé]mon\b", re.IGNORECASE), "복제 포켓몬"),
+    (re.compile(r"\bArmored\s+", re.IGNORECASE), "아머드 "),
+    (re.compile(r"\bGigantamax\s+", re.IGNORECASE), "거다이맥스 "),
+    (re.compile(r"\bDynamax\s+", re.IGNORECASE), "다이맥스 "),
+    (re.compile(r"\bMega\s+", re.IGNORECASE), "메가 "),
+    (re.compile(r"\bPrimal\s+", re.IGNORECASE), "원시 "),
+    (re.compile(r"\bShadow\s+", re.IGNORECASE), "그림자 "),
+    (re.compile(r"\bShiny\s+", re.IGNORECASE), "이로치 "),
+    (re.compile(r"\bPok[eé]mon GO\b", re.IGNORECASE), "포켓몬 GO"),
+    (re.compile(r"\bPok[eé]mon\b", re.IGNORECASE), "포켓몬"),
+]
+
+FALLBACK_POKEMON_NAMES: dict[str, str] = {
+    "Mewtwo": "뮤츠",
+    "Ho-Oh": "칠색조",
+    "Lugia": "루기아",
+    "Skarmory": "무장조",
+    "Bergmite": "꽁어름",
+    "Rayquaza": "레쿠쟈",
+    "Groudon": "그란돈",
+    "Kyogre": "가이오가",
+    "Dialga": "디아루가",
+    "Palkia": "펄기아",
+    "Giratina": "기라티나",
+    "Necrozma": "네크로즈마",
+    "Pikachu": "피카츄",
+    "Eevee": "이브이",
+    "Charizard": "리자몽",
+    "Blastoise": "거북왕",
+    "Venusaur": "이상해꽃",
+}
 
 
 def now_kst() -> datetime.datetime:
@@ -270,6 +330,133 @@ def download_and_save_images(post_id: str, image_urls: list[str]) -> list[dict[s
     return saved
 
 
+def load_pokemon_en_to_ko() -> dict[str, str]:
+    global _POKEMON_EN_KO_CACHE
+    if _POKEMON_EN_KO_CACHE is not None:
+        return _POKEMON_EN_KO_CACHE
+
+    mapping: dict[str, str] = dict(FALLBACK_POKEMON_NAMES)
+
+    if POKEMON_DB_FILE.exists():
+        try:
+            db = json.loads(POKEMON_DB_FILE.read_text(encoding="utf-8"))
+            if isinstance(db, dict):
+                for en_name, info in db.items():
+                    if isinstance(info, dict) and info.get("ko"):
+                        mapping[str(en_name)] = str(info["ko"])
+        except Exception:
+            pass
+
+    query = """
+    query {
+      pokemon_v2_pokemonspeciesname(
+        where: { pokemon_v2_language: { name: { _in: ["en", "ko"] } } }
+      ) {
+        pokemon_species_id
+        name
+        pokemon_v2_language { name }
+      }
+    }
+    """
+    try:
+        resp = requests.post(
+            POKEAPI_GRAPHQL_URL,
+            json={"query": query},
+            timeout=(8, 20),
+        )
+        if resp.status_code == 200:
+            rows = (
+                (resp.json().get("data") or {}).get("pokemon_v2_pokemonspeciesname") or []
+            )
+            by_species: dict[int, dict[str, str]] = {}
+            for row in rows:
+                sid = row.get("pokemon_species_id")
+                lang = (row.get("pokemon_v2_language") or {}).get("name")
+                name = row.get("name")
+                if sid and lang in ("en", "ko") and name:
+                    by_species.setdefault(int(sid), {})[lang] = str(name)
+            for names in by_species.values():
+                if "en" in names and "ko" in names:
+                    mapping[names["en"]] = names["ko"]
+    except Exception as exc:
+        print(f"[경고] PokéAPI 포켓몬 이름 조회 실패 (기본 사전 사용): {exc}")
+
+    _POKEMON_EN_KO_CACHE = mapping
+    return mapping
+
+
+def apply_pogo_glossary(line: str, pokemon_map: dict[str, str]) -> str:
+    text = line
+    for pattern, repl in POGO_GLOSSARY_PATTERNS:
+        text = pattern.sub(repl, text)
+
+    # 긴 이름부터 치환(예: Mewtwo -> Mew 순), 해시태그(#...) 내부는 건드리지 않음
+    for en_name in sorted(pokemon_map.keys(), key=len, reverse=True):
+        if len(en_name) < 3 or en_name not in text:
+            continue
+        pattern = re.compile(rf"(?<![#A-Za-z0-9-]){re.escape(en_name)}(?![A-Za-z0-9-])")
+        text = pattern.sub(pokemon_map[en_name], text)
+    return text
+
+
+def google_translate_to_korean(text: str) -> str:
+    params = {
+        "client": "gtx",
+        "sl": "auto",
+        "tl": "ko",
+        "dt": "t",
+        "q": text,
+    }
+    resp = requests.get(GOOGLE_TRANSLATE_URL, params=params, timeout=(8, 15))
+    resp.raise_for_status()
+    data = resp.json()
+    if isinstance(data, list) and data and isinstance(data[0], list):
+        parts = [seg[0] for seg in data[0] if isinstance(seg, list) and seg and seg[0]]
+        if parts:
+            return "".join(parts)
+    return text
+
+
+def is_hashtag_only_line(line: str) -> bool:
+    tokens = line.strip().split()
+    return bool(tokens) and all(tok.startswith("#") for tok in tokens)
+
+
+def translate_caption_to_korean(caption: str) -> str:
+    if not caption or not caption.strip():
+        return ""
+
+    # 이미 한글 비율이 충분하고 영문이 거의 없으면 그대로 사용
+    if not re.search(r"[A-Za-z]{2,}", caption):
+        return caption.strip()
+
+    pokemon_map = load_pokemon_en_to_ko()
+    translated_lines: list[str] = []
+
+    for raw_line in caption.splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            translated_lines.append("")
+            continue
+        if is_hashtag_only_line(stripped):
+            translated_lines.append(stripped)
+            continue
+
+        preprocessed = apply_pogo_glossary(stripped, pokemon_map)
+        if not re.search(r"[A-Za-z]{2,}", preprocessed):
+            translated_lines.append(preprocessed)
+            continue
+
+        try:
+            ko_line = google_translate_to_korean(preprocessed)
+            translated_lines.append(ko_line.strip() or preprocessed)
+        except Exception as exc:
+            print(f"[경고] 캡션 줄 번역 실패 (원문 유지): {exc}")
+            translated_lines.append(preprocessed)
+
+    return "\n".join(translated_lines).strip()
+
+
 def clean_caption_preview(caption: str, max_len: int = 110) -> str:
     if not caption:
         return "눌러서 고화질 전체 이미지를 확인하세요."
@@ -282,17 +469,73 @@ def clean_caption_preview(caption: str, max_len: int = 110) -> str:
     return text[: max_len - 1].rstrip() + "…"
 
 
+def backfill_existing_translations() -> int:
+    if not POSTS_DIR.exists():
+        return 0
+
+    updated_previews: dict[str, str] = {}
+    for meta_path in sorted(POSTS_DIR.glob("*/meta.json")):
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if not isinstance(meta, dict):
+                continue
+            caption = (meta.get("caption") or "").strip()
+            if not caption or (meta.get("caption_ko") or "").strip():
+                continue
+
+            caption_ko = translate_caption_to_korean(caption)
+            if not caption_ko:
+                continue
+
+            meta["caption_ko"] = caption_ko
+            meta["caption_preview"] = clean_caption_preview(caption_ko)
+            meta_path.write_text(
+                json.dumps(meta, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            post_id = str(meta.get("post_id") or meta_path.parent.name)
+            updated_previews[post_id] = meta["caption_preview"]
+        except Exception as exc:
+            print(f"[경고] 기존 게시물 번역 보완 실패 ({meta_path}): {exc}")
+
+    if updated_previews and MANIFEST_FILE.exists():
+        try:
+            manifest = json.loads(MANIFEST_FILE.read_text(encoding="utf-8"))
+            if isinstance(manifest, list):
+                changed = False
+                for item in manifest:
+                    pid = str(item.get("post_id") or "")
+                    if pid in updated_previews:
+                        item["caption_preview"] = updated_previews[pid]
+                        changed = True
+                if changed:
+                    MANIFEST_FILE.write_text(
+                        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+                        encoding="utf-8",
+                    )
+        except Exception as exc:
+            print(f"[경고] manifest.json 번역 반영 실패: {exc}")
+
+    if updated_previews:
+        print(f"[번역] 기존 저장 게시물 {len(updated_previews)}건 한글 번역 완료")
+    return len(updated_previews)
+
+
 def update_gallery_metadata(post: dict[str, Any], saved_images: list[dict[str, Any]]) -> dict[str, Any]:
     post_id = post["post_id"]
     post_dir = POSTS_DIR / post_id
     post_dir.mkdir(parents=True, exist_ok=True)
+
+    caption_ko = translate_caption_to_korean(post["caption"])
+    preview_source = caption_ko or post["caption"]
 
     meta = {
         "post_id": post_id,
         "username": post["username"],
         "url": post["url"],
         "caption": post["caption"],
-        "caption_preview": clean_caption_preview(post["caption"]),
+        "caption_ko": caption_ko,
+        "caption_preview": clean_caption_preview(preview_source),
         "post_type": post["post_type"],
         "timestamp": post["timestamp"],
         "timestamp_kst": post["timestamp_kst"],
@@ -516,6 +759,8 @@ def send_kakao_post(access_token: str, meta: dict[str, Any]) -> str:
 
 
 def run_fetch() -> list[dict[str, Any]]:
+    backfill_existing_translations()
+
     api_token = os.environ.get("APIFY_API_TOKEN", "").strip()
     if not api_token:
         raise RuntimeError("APIFY_API_TOKEN 환경 변수가 설정되지 않았습니다.")
