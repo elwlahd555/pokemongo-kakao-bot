@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
-  <title>@g47ix 고화질 갤러리</title>
+  <title>@jinramen_pogo 고화질 갤러리</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -215,9 +215,9 @@
 </head>
 <body>
   <div class="toolbar">
-    <span class="brand" id="brandLabel">@g47ix</span>
+    <span class="brand" id="brandLabel">@jinramen_pogo</span>
     <button class="btn" id="zoomAllBtn" onclick="toggleZoomAll()">🔍 전체 확대/축소</button>
-    <a class="btn insta" id="instaLink" href="https://www.instagram.com/g47ix/" target="_blank" rel="noopener noreferrer">📷 인스타 원본</a>
+    <a class="btn insta" id="instaLink" href="https://www.instagram.com/jinramen_pogo/" target="_blank" rel="noopener noreferrer">📷 인스타 원본</a>
     <select id="postPicker" aria-label="최근 게시물 선택" style="display:none;"></select>
   </div>
 
@@ -306,11 +306,11 @@
 
   function renderPost(meta, ver) {
     document.getElementById("statusBox").style.display = "none";
-    document.getElementById("brandLabel").textContent = "@" + (meta.username || "g47ix");
-    document.title = "@" + (meta.username || "g47ix") + " 게시물 (" + meta.image_count + "장)";
+    document.getElementById("brandLabel").textContent = "@" + (meta.username || "jinramen_pogo");
+    document.title = "@" + (meta.username || "jinramen_pogo") + " 게시물 (" + meta.image_count + "장)";
 
     const instaLink = document.getElementById("instaLink");
-    instaLink.href = meta.url || "https://www.instagram.com/g47ix/";
+    instaLink.href = meta.url || "https://www.instagram.com/jinramen_pogo/";
 
     document.getElementById("postTime").textContent = meta.timestamp_kst || meta.timestamp || "";
     document.getElementById("imageCountBadge").textContent = "총 " + (meta.images ? meta.images.length : 0) + "장";
@@ -369,7 +369,7 @@
 
       const img = document.createElement("img");
       img.src = src;
-      img.alt = "@" + (meta.username || "g47ix") + " 사진 " + num;
+      img.alt = "@" + (meta.username || "jinramen_pogo") + " 사진 " + num;
       img.loading = idx === 0 ? "eager" : "lazy";
       img.onclick = () => img.classList.toggle("zoomed");
 
@@ -416,7 +416,7 @@
     }
 
     if (!targetId) {
-      showStatus("아직 저장된 @g47ix 게시물이 없습니다. GitHub Actions가 실행되면 자동으로 표시됩니다.");
+      showStatus("아직 저장된 @jinramen_pogo 게시물이 없습니다. GitHub Actions가 실행되면 자동으로 표시됩니다.");
       return;
     }
 

@@ -1,4 +1,4 @@
-name: Instagram @g47ix Kakao Notifier
+name: Instagram @jinramen_pogo Kakao Notifier
 
 on:
   schedule:
@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: instagram-g47ix
+  group: instagram-jinramen-pogo
   cancel-in-progress: false
 
 jobs:
@@ -36,7 +36,7 @@ jobs:
       - name: Fetch new Instagram posts via Apify
         env:
           APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN }}
-          INSTAGRAM_USERNAME: g47ix
+          INSTAGRAM_USERNAME: jinramen_pogo
           INSTAGRAM_RESULTS_LIMIT: '6'
           INITIAL_SEND_COUNT: '1'
           FORCE_SEND_LATEST: ${{ inputs.force_send_latest || 'false' }}
@@ -51,14 +51,14 @@ jobs:
             git add instagram_state.json
           fi
           if ! git diff --staged --quiet; then
-            git commit -m "chore: save @g47ix instagram gallery images"
+            git commit -m "chore: save @jinramen_pogo instagram gallery images"
             git pull --rebase --autostash
             git push
           fi
 
       - name: Send KakaoTalk notification
         env:
-          INSTAGRAM_USERNAME: g47ix
+          INSTAGRAM_USERNAME: jinramen_pogo
           KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
           KAKAO_REFRESH_TOKEN: ${{ secrets.KAKAO_REFRESH_TOKEN }}
           KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
@@ -79,7 +79,7 @@ jobs:
             git add instagram_state.json
           fi
           if ! git diff --staged --quiet; then
-            git commit -m "chore: update @g47ix seen state"
+            git commit -m "chore: update @jinramen_pogo seen state"
             git pull --rebase --autostash
             git push
           fi

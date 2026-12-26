@@ -246,10 +246,16 @@ def load_state(username: str) -> dict[str, Any]:
         try:
             data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
             if isinstance(data, dict):
-                data.setdefault("username", username)
-                data.setdefault("initialized", bool(data.get("seen_ids")))
-                data.setdefault("seen_ids", [])
-                return data
+                saved_user = str(data.get("username") or "").strip().lstrip("@")
+                if saved_user and saved_user.lower() != username.strip().lstrip("@").lower():
+                    print(
+                        f"[상태 초기화] 대상 계정 변경 감지 (@{saved_user} -> @{username})"
+                    )
+                else:
+                    data.setdefault("username", username)
+                    data.setdefault("initialized", bool(data.get("seen_ids")))
+                    data.setdefault("seen_ids", [])
+                    return data
         except Exception:
             pass
     return {
@@ -427,7 +433,21 @@ def translate_caption_to_korean(caption: str) -> str:
         return ""
 
     # 이미 한글 비율이 충분하고 영문이 거의 없으면 그대로 사용
-    if not re.search(r"[A-Za-z]{2,}", caption):
+    non_tag_lines = [
+        line.strip()
+        for line in caption.splitlines()
+        if line.strip() and not is_hashtag_only_line(line.strip())
+    ]
+    non_tag_text = re.sub(r"(#\S+|@\S+|https?://\S+)", "", " ".join(non_tag_lines))
+    if not re.search(r"[A-Za-z]{2,}", non_tag_text):
+        return caption.strip()
+
+    hangul_count = len(re.findall(r"[가-힣]", non_tag_text))
+    latin_count = len(re.findall(r"[A-Za-z]", non_tag_text))
+    if hangul_count > 0 and (
+        hangul_count >= latin_count
+        or (hangul_count >= 5 and hangul_count / (hangul_count + latin_count) >= 0.3)
+    ):
         return caption.strip()
 
     pokemon_map = load_pokemon_en_to_ko()
@@ -765,7 +785,7 @@ def run_fetch() -> list[dict[str, Any]]:
     if not api_token:
         raise RuntimeError("APIFY_API_TOKEN 환경 변수가 설정되지 않았습니다.")
 
-    username = os.environ.get("INSTAGRAM_USERNAME", "g47ix").strip().lstrip("@")
+    username = os.environ.get("INSTAGRAM_USERNAME", "jinramen_pogo").strip().lstrip("@")
     results_limit = int(os.environ.get("INSTAGRAM_RESULTS_LIMIT", "6"))
     initial_send_count = int(os.environ.get("INITIAL_SEND_COUNT", "1"))
     force_send_latest = env_bool("FORCE_SEND_LATEST", False)
@@ -833,7 +853,7 @@ def run_notify() -> int:
         return 0
 
     dry_run = env_bool("DRY_RUN", False)
-    username = os.environ.get("INSTAGRAM_USERNAME", "g47ix").strip().lstrip("@")
+    username = os.environ.get("INSTAGRAM_USERNAME", "jinramen_pogo").strip().lstrip("@")
     state = load_state(username)
 
     access_token = "" if dry_run else refresh_kakao_token()
@@ -875,7 +895,7 @@ def run_notify() -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Instagram (@g47ix) 새 게시물 이미지를 카카오톡으로 전송합니다."
+        description="Instagram (@jinramen_pogo) 새 게시물 이미지를 카카오톡으로 전송합니다."
     )
     parser.add_argument(
         "--mode",
