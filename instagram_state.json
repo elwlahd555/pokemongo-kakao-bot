@@ -1,6 +1,8 @@
 {
   "username": "jinramen_pogo",
-  "initialized": false,
-  "seen_ids": [],
-  "updated_at": null
+  "initialized": true,
+  "seen_ids": [
+    "DhXHR4ZEWs8"
+  ],
+  "updated_at": "2026-12-26T21:52:42.369589+09:00"
 }
