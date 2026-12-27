@@ -622,7 +622,12 @@ def select_posts_to_send(
         return [], []
 
     if force_send_latest:
-        return [fetched[0]], []
+        skipped_older = (
+            [p["post_id"] for p in fetched[1:]]
+            if not state.get("initialized")
+            else []
+        )
+        return [fetched[0]], skipped_older
 
     seen_set = set(state.get("seen_ids") or [])
     if not state.get("initialized"):

@@ -21,6 +21,8 @@ concurrency:
 jobs:
   check-and-notify:
     runs-on: ubuntu-latest
+    outputs:
+      needs_fallback: ${{ steps.check_kakao.outputs.needs_fallback || 'false' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -56,7 +58,40 @@ jobs:
             git push
           fi
 
+      - name: Check pending posts and Kakao API connectivity
+        id: check_kakao
+        run: |
+          if [ ! -f .instagram_pending.json ]; then
+            echo "No pending posts to send."
+            echo "has_pending=false" >> "$GITHUB_OUTPUT"
+            echo "reachable=false" >> "$GITHUB_OUTPUT"
+            echo "needs_fallback=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "has_pending=true" >> "$GITHUB_OUTPUT"
+          if curl -4 -sS --connect-timeout 6 --max-time 10 -o /dev/null https://kauth.kakao.com/oauth/token \
+            && curl -4 -sS --connect-timeout 6 --max-time 10 -o /dev/null https://kapi.kakao.com/v2/api/talk/memo/default/send; then
+            echo "Kakao API is reachable from this runner."
+            echo "reachable=true" >> "$GITHUB_OUTPUT"
+            echo "needs_fallback=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::현재 러너에서 카카오 API 연결 타임아웃 발생 — 다른 러너에서 자동 재시도합니다."
+            echo "reachable=false" >> "$GITHUB_OUTPUT"
+            echo "needs_fallback=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload pending posts for fallback runner
+        if: steps.check_kakao.outputs.needs_fallback == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: instagram-pending
+          path: .instagram_pending.json
+          include-hidden-files: true
+          retention-days: 1
+
       - name: Send KakaoTalk notification
+        id: notify
+        if: steps.check_kakao.outputs.has_pending == 'true' && steps.check_kakao.outputs.reachable == 'true'
         env:
           INSTAGRAM_USERNAME: jinramen_pogo
           KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
@@ -64,14 +99,193 @@ jobs:
           KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          if [ -f .instagram_pending.json ]; then
-            sleep 10
-            python instagram_notifier.py --mode notify
-          else
-            echo "No pending posts to send."
-          fi
+          sleep 10
+          python instagram_notifier.py --mode notify
 
       - name: Commit and push updated state
+        if: always() && steps.check_kakao.outputs.reachable == 'true' && (steps.notify.outcome == 'success' || steps.notify.outcome == 'failure')
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          if [ -f instagram_state.json ]; then
+            git add instagram_state.json
+          fi
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update @jinramen_pogo seen state"
+            git pull --rebase --autostash
+            git push
+          fi
+
+  notify-fallback-1:
+    needs: check-and-notify
+    if: needs.check-and-notify.outputs.needs_fallback == 'true'
+    runs-on: ubuntu-24.04
+    outputs:
+      sent: ${{ steps.notify.outcome == 'success' && 'true' || 'false' }}
+    steps:
+      - name: Check Kakao API connectivity
+        id: check_kakao
+        run: |
+          if curl -4 -sS --connect-timeout 6 --max-time 10 -o /dev/null https://kauth.kakao.com/oauth/token \
+            && curl -4 -sS --connect-timeout 6 --max-time 10 -o /dev/null https://kapi.kakao.com/v2/api/talk/memo/default/send; then
+            echo "Kakao API is reachable from fallback runner 1."
+            echo "reachable=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Fallback 러너 1(ubuntu-24.04)에서도 카카오 API 연결 불가 — 다음 러너로 전환합니다."
+            echo "reachable=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check_kakao.outputs.reachable == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Download pending posts
+        if: steps.check_kakao.outputs.reachable == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: instagram-pending
+          path: .
+
+      - name: Set up Python
+        if: steps.check_kakao.outputs.reachable == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install lightweight dependencies
+        if: steps.check_kakao.outputs.reachable == 'true'
+        run: pip install requests Pillow pytz
+
+      - name: Send KakaoTalk notification
+        id: notify
+        if: steps.check_kakao.outputs.reachable == 'true'
+        env:
+          INSTAGRAM_USERNAME: jinramen_pogo
+          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
+          KAKAO_REFRESH_TOKEN: ${{ secrets.KAKAO_REFRESH_TOKEN }}
+          KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python instagram_notifier.py --mode notify
+
+      - name: Commit and push updated state
+        if: always() && steps.check_kakao.outputs.reachable == 'true' && (steps.notify.outcome == 'success' || steps.notify.outcome == 'failure')
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          if [ -f instagram_state.json ]; then
+            git add instagram_state.json
+          fi
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update @jinramen_pogo seen state"
+            git pull --rebase --autostash
+            git push
+          fi
+
+  notify-fallback-2:
+    needs: [check-and-notify, notify-fallback-1]
+    if: needs.check-and-notify.outputs.needs_fallback == 'true' && needs.notify-fallback-1.outputs.sent != 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      sent: ${{ steps.notify.outcome == 'success' && 'true' || 'false' }}
+    steps:
+      - name: Check Kakao API connectivity
+        id: check_kakao
+        run: |
+          if curl -4 -sS --connect-timeout 6 --max-time 10 -o /dev/null https://kauth.kakao.com/oauth/token \
+            && curl -4 -sS --connect-timeout 6 --max-time 10 -o /dev/null https://kapi.kakao.com/v2/api/talk/memo/default/send; then
+            echo "Kakao API is reachable from fallback runner 2."
+            echo "reachable=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Fallback 러너 2(ubuntu-latest)에서도 카카오 API 연결 불가 — 최종 러너(macos-latest)로 전환합니다."
+            echo "reachable=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check_kakao.outputs.reachable == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Download pending posts
+        if: steps.check_kakao.outputs.reachable == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: instagram-pending
+          path: .
+
+      - name: Set up Python
+        if: steps.check_kakao.outputs.reachable == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install lightweight dependencies
+        if: steps.check_kakao.outputs.reachable == 'true'
+        run: pip install requests Pillow pytz
+
+      - name: Send KakaoTalk notification
+        id: notify
+        if: steps.check_kakao.outputs.reachable == 'true'
+        env:
+          INSTAGRAM_USERNAME: jinramen_pogo
+          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
+          KAKAO_REFRESH_TOKEN: ${{ secrets.KAKAO_REFRESH_TOKEN }}
+          KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python instagram_notifier.py --mode notify
+
+      - name: Commit and push updated state
+        if: always() && steps.check_kakao.outputs.reachable == 'true' && (steps.notify.outcome == 'success' || steps.notify.outcome == 'failure')
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          if [ -f instagram_state.json ]; then
+            git add instagram_state.json
+          fi
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update @jinramen_pogo seen state"
+            git pull --rebase --autostash
+            git push
+          fi
+
+  notify-fallback-3:
+    needs: [check-and-notify, notify-fallback-1, notify-fallback-2]
+    if: needs.check-and-notify.outputs.needs_fallback == 'true' && needs.notify-fallback-1.outputs.sent != 'true' && needs.notify-fallback-2.outputs.sent != 'true'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Download pending posts
+        uses: actions/download-artifact@v4
+        with:
+          name: instagram-pending
+          path: .
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install lightweight dependencies
+        run: pip install requests Pillow pytz
+
+      - name: Send KakaoTalk notification
+        id: notify
+        env:
+          INSTAGRAM_USERNAME: jinramen_pogo
+          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
+          KAKAO_REFRESH_TOKEN: ${{ secrets.KAKAO_REFRESH_TOKEN }}
+          KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python instagram_notifier.py --mode notify
+
+      - name: Commit and push updated state
+        if: always() && (steps.notify.outcome == 'success' || steps.notify.outcome == 'failure')
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
